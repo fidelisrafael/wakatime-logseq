@@ -63,8 +63,18 @@ describe("HeartbeatQueue", () => {
 
   it("persists enqueued heartbeats and removes consumed batches", () => {
     const queue = new HeartbeatQueue(storageKey, logger);
-    const first = { entity: "Pages/A", type: "file", time: 1, is_write: true };
-    const second = { entity: "Pages/B", type: "file", time: 2, is_write: false };
+    const first: WakaTimeHeartbeat = {
+      entity: "Pages/A",
+      type: "file",
+      time: 1,
+      is_write: true,
+    };
+    const second: WakaTimeHeartbeat = {
+      entity: "Pages/B",
+      type: "file",
+      time: 2,
+      is_write: false,
+    };
 
     queue.enqueue(first);
     queue.enqueue(second);
@@ -92,6 +102,6 @@ describe("HeartbeatQueue", () => {
 
     expect(queue.size).toBe(200);
     expect(queue.getItems()[0]?.entity).toBe("Pages/5");
-    expect(queue.getItems().at(-1)?.entity).toBe("Pages/204");
+    expect(queue.getItems()[queue.getItems().length - 1]?.entity).toBe("Pages/204");
   });
 });
