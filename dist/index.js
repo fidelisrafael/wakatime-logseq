@@ -3375,28 +3375,12 @@
     }
     setVisible(visible) {
       this.update({ visible });
-      logseq.setMainUIAttrs({
-        draggable: true,
-        resizable: false
-      });
+      logseq.showMainUI({ autoFocus: visible });
       logseq.setMainUIInlineStyle({
-        position: "fixed",
         zIndex: 11,
         right: "1rem",
-        top: "4.25rem",
-        width: "392px",
-        maxHeight: "calc(100vh - 5.25rem)",
-        height: "fit-content",
-        background: "transparent",
-        boxShadow: "none",
-        overflow: "visible",
-        pointerEvents: visible ? "auto" : "none"
+        top: "4.25rem"
       });
-      if (visible) {
-        logseq.showMainUI({ autoFocus: true });
-        return;
-      }
-      logseq.hideMainUI({ restoreEditingCursor: true });
     }
   };
 
