@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { WAKATIME_BULK_HEARTBEATS_PATH } from "../config/constants";
 import type { WakaTimeHeartbeat } from "../types";
 import { WakaTimeClient } from "./wakatime-client";
 
 describe("WakaTimeClient", () => {
-  const apiBaseUrl = "https://api.wakatime.com/api/v1/users/current/heartbeats.bulk";
+  const apiBaseHost = "https://api.wakatime.com";
   const apiKey = " test-api-key ";
   const heartbeats: WakaTimeHeartbeat[] = [
     {
@@ -38,10 +39,10 @@ describe("WakaTimeClient", () => {
 
     const client = new WakaTimeClient();
 
-    await expect(client.sendHeartbeats(apiBaseUrl, apiKey, heartbeats)).resolves.toBeUndefined();
+    await expect(client.sendHeartbeats(apiBaseHost, apiKey, heartbeats)).resolves.toBeUndefined();
 
     expect(btoa).toHaveBeenCalledWith("test-api-key:");
-    expect(fetchMock).toHaveBeenCalledWith(apiBaseUrl, {
+    expect(fetchMock).toHaveBeenCalledWith(`${apiBaseHost}${WAKATIME_BULK_HEARTBEATS_PATH}`, {
       method: "POST",
       headers: {
         Authorization: "Basic encoded-auth",
@@ -49,6 +50,37 @@ describe("WakaTimeClient", () => {
       },
       body: JSON.stringify(heartbeats),
     });
+  });
+
+  it("normalizes trailing slashes on the configured host", async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 202,
+    } as Response);
+
+    const client = new WakaTimeClient();
+
+    await client.sendHeartbeats(`${apiBaseHost}/`, apiKey, heartbeats);
+
+    expect(fetchMock).toHaveBeenCalledWith(`${apiBaseHost}${WAKATIME_BULK_HEARTBEATS_PATH}`, expect.any(Object));
+  });
+
+  it("supports self-hosted WakaTime instances while keeping the bulk endpoint fixed", async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 202,
+    } as Response);
+
+    const client = new WakaTimeClient();
+
+    await client.sendHeartbeats("https://wakapi.example.com", apiKey, heartbeats);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `https://wakapi.example.com${WAKATIME_BULK_HEARTBEATS_PATH}`,
+      expect.any(Object),
+    );
   });
 
   it("throws a readable error when WakaTime returns a non-success status", async () => {
@@ -60,7 +92,7 @@ describe("WakaTimeClient", () => {
 
     const client = new WakaTimeClient();
 
-    await expect(client.sendHeartbeats(apiBaseUrl, apiKey, heartbeats)).rejects.toThrow(
+    await expect(client.sendHeartbeats(apiBaseHost, apiKey, heartbeats)).rejects.toThrow(
       "WakaTime returned 401",
     );
   });
@@ -71,7 +103,7 @@ describe("WakaTimeClient", () => {
 
     const client = new WakaTimeClient();
 
-    await expect(client.sendHeartbeats(apiBaseUrl, apiKey, heartbeats)).rejects.toThrow(
+    await expect(client.sendHeartbeats(apiBaseHost, apiKey, heartbeats)).rejects.toThrow(
       "Network down",
     );
   });

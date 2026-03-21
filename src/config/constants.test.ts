@@ -14,10 +14,10 @@ describe("settings schema", () => {
           "type": "string",
         },
         {
-          "default": "https://api.wakatime.com/api/v1/users/current/heartbeats.bulk",
-          "description": "WakaTime heartbeats endpoint.",
-          "key": "apiBaseUrl",
-          "title": "WakaTime API URL",
+          "default": "https://api.wakatime.com",
+          "description": "Base host for the WakaTime API. You can point this to a self-hosted WakaTime instance.",
+          "key": "apiBaseHost",
+          "title": "WakaTime API Host",
           "type": "string",
         },
         {
@@ -55,7 +55,7 @@ describe("settings schema", () => {
   it("defines all supported plugin setting keys", () => {
     expect(SETTINGS_SCHEMA.map((setting) => setting.key)).toEqual([
       "apiKey",
-      "apiBaseUrl",
+      "apiBaseHost",
       "projectName",
       "heartbeatIntervalSeconds",
       "writeThrottleSeconds",
@@ -74,8 +74,8 @@ describe("settings schema", () => {
   it("keeps required setting labels aligned with schema titles", () => {
     expect(
       SETTINGS_SCHEMA.filter((setting) =>
-        setting.key === "apiKey" || setting.key === "apiBaseUrl",
+        setting.key === "apiKey" || setting.key === "apiBaseHost",
       ).map((setting) => setting.title),
-    ).toEqual([SETTINGS_LABELS.apiKey, SETTINGS_LABELS.apiBaseUrl]);
+    ).toEqual([SETTINGS_LABELS.apiKey, SETTINGS_LABELS.apiBaseHost]);
   });
 });

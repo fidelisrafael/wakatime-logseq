@@ -9,8 +9,8 @@ export class SettingsValidator {
       missing.push(SETTINGS_LABELS.apiKey);
     }
 
-    if (!settings.apiBaseUrl.trim()) {
-      missing.push(SETTINGS_LABELS.apiBaseUrl);
+    if (!settings.apiBaseHost.trim()) {
+      missing.push(SETTINGS_LABELS.apiBaseHost);
     }
 
     return missing;

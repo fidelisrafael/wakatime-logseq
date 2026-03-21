@@ -10,15 +10,16 @@ export const ROOT_ELEMENT_ID = "wakatime-logseq-root";
 export const TOOLBAR_ITEM_KEY = "wakatime-logseq-toolbar";
 export const TOOLBAR_CLASS_NAME = "wakatime-logseq-toolbar";
 export const TOOLBAR_BUTTON_LABEL = "W";
+export const WAKATIME_BULK_HEARTBEATS_PATH = "/api/v1/users/current/heartbeats.bulk";
 
 export const SETTINGS_LABELS = {
   apiKey: "WakaTime API Key",
-  apiBaseUrl: "WakaTime API URL",
+  apiBaseHost: "WakaTime API Host",
 } as const;
 
 export const DEFAULT_SETTINGS: PluginSettings = {
   apiKey: "",
-  apiBaseUrl: "https://api.wakatime.com/api/v1/users/current/heartbeats.bulk",
+  apiBaseHost: "https://api.wakatime.com",
   projectName: "",
   heartbeatIntervalSeconds: 30,
   writeThrottleSeconds: 120,
@@ -34,11 +35,12 @@ export const SETTINGS_SCHEMA: SettingsSchema = [
     description: "Your WakaTime API key. Required to send heartbeats.",
   },
   {
-    key: "apiBaseUrl",
+    key: "apiBaseHost",
     type: "string",
-    default: DEFAULT_SETTINGS.apiBaseUrl,
-    title: SETTINGS_LABELS.apiBaseUrl,
-    description: "WakaTime heartbeats endpoint.",
+    default: DEFAULT_SETTINGS.apiBaseHost,
+    title: SETTINGS_LABELS.apiBaseHost,
+    description:
+      "Base host for the WakaTime API. You can point this to a self-hosted WakaTime instance.",
   },
   {
     key: "projectName",

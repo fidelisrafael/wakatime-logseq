@@ -133,14 +133,14 @@ export class ActivityTracker {
       this.syncSettingsValidation(force);
       return;
     }
-    const { apiKey, apiBaseUrl } = settings;
+    const { apiKey, apiBaseHost } = settings;
 
     this.flushing = true;
     this.deps.ui.update({ flushInProgress: true, lastError: null });
     const batch = this.deps.queue.getBatch(25);
 
     try {
-      await this.deps.client.sendHeartbeats(apiBaseUrl, apiKey, batch);
+      await this.deps.client.sendHeartbeats(apiBaseHost, apiKey, batch);
       this.deps.queue.removeBatch(batch.length);
       this.deps.ui.update({
         lastFlushAt: Date.now(),

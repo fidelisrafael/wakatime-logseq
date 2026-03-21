@@ -6,7 +6,7 @@ import { Logger } from "../utils/logger";
 
 const SETTINGS: PluginSettings = {
   apiKey: "",
-  apiBaseUrl: "",
+  apiBaseHost: "",
   projectName: "",
   heartbeatIntervalSeconds: 30,
   writeThrottleSeconds: 120,

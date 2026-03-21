@@ -2654,13 +2654,14 @@
   var TOOLBAR_ITEM_KEY = "wakatime-logseq-toolbar";
   var TOOLBAR_CLASS_NAME = "wakatime-logseq-toolbar";
   var TOOLBAR_BUTTON_LABEL = "W";
+  var WAKATIME_BULK_HEARTBEATS_PATH = "/api/v1/users/current/heartbeats.bulk";
   var SETTINGS_LABELS = {
     apiKey: "WakaTime API Key",
-    apiBaseUrl: "WakaTime API URL"
+    apiBaseHost: "WakaTime API Host"
   };
   var DEFAULT_SETTINGS = {
     apiKey: "",
-    apiBaseUrl: "https://api.wakatime.com/api/v1/users/current/heartbeats.bulk",
+    apiBaseHost: "https://api.wakatime.com",
     projectName: "",
     heartbeatIntervalSeconds: 30,
     writeThrottleSeconds: 120,
@@ -2675,11 +2676,11 @@
       description: "Your WakaTime API key. Required to send heartbeats."
     },
     {
-      key: "apiBaseUrl",
+      key: "apiBaseHost",
       type: "string",
-      default: DEFAULT_SETTINGS.apiBaseUrl,
-      title: SETTINGS_LABELS.apiBaseUrl,
-      description: "WakaTime heartbeats endpoint."
+      default: DEFAULT_SETTINGS.apiBaseHost,
+      title: SETTINGS_LABELS.apiBaseHost,
+      description: "Base host for the WakaTime API. You can point this to a self-hosted WakaTime instance."
     },
     {
       key: "projectName",
@@ -2713,8 +2714,8 @@
 
   // src/http/wakatime-client.ts
   var WakaTimeClient = class {
-    async sendHeartbeats(apiBaseUrl, apiKey, heartbeats) {
-      const response = await fetch(apiBaseUrl, {
+    async sendHeartbeats(apiBaseHost, apiKey, heartbeats) {
+      const response = await fetch(this.buildBulkHeartbeatsUrl(apiBaseHost), {
         method: "POST",
         headers: {
           Authorization: `Basic ${btoa(`${apiKey.trim()}:`)}`,
@@ -2725,6 +2726,9 @@
       if (!response.ok) {
         throw new Error(`WakaTime returned ${response.status}`);
       }
+    }
+    buildBulkHeartbeatsUrl(apiBaseHost) {
+      return `${apiBaseHost.trim().replace(/\/+$/, "")}${WAKATIME_BULK_HEARTBEATS_PATH}`;
     }
   };
 
@@ -2751,8 +2755,8 @@
       if (!settings.apiKey.trim()) {
         missing.push(SETTINGS_LABELS.apiKey);
       }
-      if (!settings.apiBaseUrl.trim()) {
-        missing.push(SETTINGS_LABELS.apiBaseUrl);
+      if (!settings.apiBaseHost.trim()) {
+        missing.push(SETTINGS_LABELS.apiBaseHost);
       }
       return missing;
     }
@@ -2933,12 +2937,12 @@
         this.syncSettingsValidation(force);
         return;
       }
-      const { apiKey, apiBaseUrl } = settings;
+      const { apiKey, apiBaseHost } = settings;
       this.flushing = true;
       this.deps.ui.update({ flushInProgress: true, lastError: null });
       const batch = this.deps.queue.getBatch(25);
       try {
-        await this.deps.client.sendHeartbeats(apiBaseUrl, apiKey, batch);
+        await this.deps.client.sendHeartbeats(apiBaseHost, apiKey, batch);
         this.deps.queue.removeBatch(batch.length);
         this.deps.ui.update({
           lastFlushAt: Date.now(),

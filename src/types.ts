@@ -32,7 +32,7 @@ export type LogseqPageLike = {
 
 export type PluginSettings = {
   apiKey: string;
-  apiBaseUrl: string;
+  apiBaseHost: string;
   projectName: string;
   heartbeatIntervalSeconds: number;
   writeThrottleSeconds: number;

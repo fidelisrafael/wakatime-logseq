@@ -32,8 +32,8 @@ describe("SettingsValidator", () => {
       validator.getErrorMessage({
         ...DEFAULT_SETTINGS,
         apiKey: "",
-        apiBaseUrl: "",
+        apiBaseHost: "",
       }),
-    ).toBe(`Missing required settings: ${SETTINGS_LABELS.apiKey}, ${SETTINGS_LABELS.apiBaseUrl}`);
+    ).toBe(`Missing required settings: ${SETTINGS_LABELS.apiKey}, ${SETTINGS_LABELS.apiBaseHost}`);
   });
 });
