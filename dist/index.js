@@ -2664,7 +2664,7 @@
     apiBaseHost: "https://api.wakatime.com",
     projectName: "",
     heartbeatIntervalSeconds: 30,
-    writeThrottleSeconds: 120,
+    writeThrottleSeconds: 60,
     debug: false
   };
   var SETTINGS_SCHEMA = [

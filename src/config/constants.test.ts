@@ -35,7 +35,7 @@ describe("settings schema", () => {
           "type": "number",
         },
         {
-          "default": 120,
+          "default": 60,
           "description": "Minimum number of seconds between write heartbeats on the same page.",
           "key": "writeThrottleSeconds",
           "title": "Write Heartbeat Interval",
