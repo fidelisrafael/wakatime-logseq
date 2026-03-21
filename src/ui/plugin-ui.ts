@@ -1,6 +1,10 @@
+import { ROOT_ELEMENT_ID } from "../config/constants";
 import type { PluginSettings, UiState } from "../types";
 import { escapeHtml, formatTimestamp } from "../utils/format";
 import { Logger } from "../utils/logger";
+const PANEL_WIDTH = 392;
+const PANEL_HEIGHT = 720;
+const PANEL_MIN_OFFSET = 24;
 
 const INITIAL_UI_STATE: UiState = {
   pageName: "Waiting for navigation",
@@ -37,7 +41,13 @@ export class PluginUI {
   }
 
   init(): void {
-    this.logger.debug("Plugin UI init");
+    this.logger.debug("Plugin UI init", {
+      locationHref: window.location.href,
+      readyState: document.readyState,
+      rootElementId: ROOT_ELEMENT_ID,
+      rootExists: Boolean(document.getElementById(ROOT_ELEMENT_ID)),
+    });
+
     this.render();
     this.attachEvents();
   }
@@ -57,8 +67,42 @@ export class PluginUI {
     return this.state.visible;
   }
 
+  private applyHostLayout(): void {
+    const left = Math.max(PANEL_MIN_OFFSET, Math.floor((window.innerWidth - PANEL_WIDTH) / 2));
+    const top = Math.max(PANEL_MIN_OFFSET, Math.floor((window.innerHeight - PANEL_HEIGHT) / 2));
+
+    logseq.setMainUIAttrs({
+      draggable: true,
+      resizable: false,
+    });
+
+    // Logseq hosts the plugin UI inside an iframe-like sandbox that does not
+    // naturally size to its contents, so we keep the host dimensions explicit.
+    logseq.setMainUIInlineStyle({
+      position: "fixed",
+      zIndex: 11,
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${PANEL_WIDTH}px`,
+      minWidth: `${PANEL_WIDTH}px`,
+      maxWidth: `${PANEL_WIDTH}px`,
+      height: `${PANEL_HEIGHT}px`,
+      minHeight: `${PANEL_HEIGHT}px`,
+      maxHeight: `${PANEL_HEIGHT}px`,
+      background: "transparent",
+      overflow: "hidden",
+    });
+
+    this.logger.debug("Plugin UI host layout applied", {
+      panelHeight: PANEL_HEIGHT,
+      panelWidth: PANEL_WIDTH,
+      left,
+      top,
+    });
+  }
+
   private render(): void {
-    this.appContainer ??= document.getElementById("app");
+    this.appContainer ??= document.getElementById(ROOT_ELEMENT_ID);
 
     if (!this.appContainer) {
       this.logger.error("Plugin UI container not found during render");
@@ -113,10 +157,16 @@ export class PluginUI {
       </div>
       <p class="footer">Configure your API key in plugin settings to enable WakaTime delivery.</p>
     `;
+
+    if (this.state.visible) {
+      // Re-apply host layout after each render because the Logseq host may
+      // discard inline sizing when reopening the panel.
+      this.applyHostLayout();
+    }
   }
 
   private attachEvents(): void {
-    this.appContainer ??= document.getElementById("app");
+    this.appContainer ??= document.getElementById(ROOT_ELEMENT_ID);
     if (!this.appContainer) {
       this.logger.debug("Plugin UI container not found during event binding");
       return;
@@ -159,11 +209,9 @@ export class PluginUI {
     this.update({ visible });
 
     if (visible) {
-      logseq.setMainUIInlineStyle({
-        zIndex: 11,
-        right: "1rem",
-        top: "4.25rem",
-      });
+      // Layout must be applied before opening the host so the panel appears in
+      // the expected position and size on first paint.
+      this.applyHostLayout();
       logseq.showMainUI({ autoFocus: true });
 
       this.logger.debug("Plugin UI showMainUI called", {

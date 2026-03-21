@@ -1,3 +1,4 @@
+import { SETTINGS_LABELS } from "../config/constants";
 import type { PluginSettings } from "../types";
 
 export class SettingsValidator {
@@ -5,11 +6,11 @@ export class SettingsValidator {
     const missing: string[] = [];
 
     if (!settings.apiKey.trim()) {
-      missing.push("WakaTime API Key");
+      missing.push(SETTINGS_LABELS.apiKey);
     }
 
     if (!settings.apiBaseUrl.trim()) {
-      missing.push("WakaTime API URL");
+      missing.push(SETTINGS_LABELS.apiBaseUrl);
     }
 
     return missing;

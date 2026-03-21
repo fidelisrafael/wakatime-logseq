@@ -39,6 +39,8 @@ export class ActivityTracker {
     this.deps.queue.load();
     this.deps.ui.update({ queueSize: this.deps.queue.size });
     this.syncSettingsValidation(false);
+    // Prefer DB-level change hooks for real persisted edits; fall back to DOM
+    // listeners only when the host API is unavailable.
     this.installWriteListeners();
     this.installRouteListeners();
     this.installTimers();
@@ -217,6 +219,7 @@ export class ActivityTracker {
   }
 
   private installRouteListeners(): void {
+    // Route changes are the primary source for browsing heartbeats.
     try {
       const onRouteChanged = (logseq.App as unknown as {
         onRouteChanged?: (callback: () => void) => void;
@@ -268,10 +271,13 @@ export class ActivityTracker {
     }, Math.max(10, this.deps.getSettings().heartbeatIntervalSeconds) * 1000);
 
     this.pollTimer = window.setInterval(() => {
+      // Polling is a safety net for route changes that are not surfaced by the
+      // host hook in some Logseq states.
       void this.trackNavigation(false);
     }, 5000);
 
     this.writeTimer = window.setInterval(() => {
+      // Keep write heartbeats flowing while the user is continuously editing.
       void this.trackContinuousWriteActivity();
     }, 1000);
   }

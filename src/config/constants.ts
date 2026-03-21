@@ -1,8 +1,20 @@
 import type { PluginSettings, SettingsSchema } from "../types";
 
+export const PLUGIN_SLUG = "wakatime-logseq";
+export const PLUGIN_NAME = "WakaTime for Logseq";
+export const LOG_PREFIX = "[wakatime-logseq]";
 export const STORAGE_KEY = "wakatime-logseq.pending-heartbeats";
 export const PLUGIN_ID = "wakatime-logseq/0.1.0";
 export const PASSIVE_HEARTBEAT_SECONDS = 120;
+export const ROOT_ELEMENT_ID = "wakatime-logseq-root";
+export const TOOLBAR_ITEM_KEY = "wakatime-logseq-toolbar";
+export const TOOLBAR_CLASS_NAME = "wakatime-logseq-toolbar";
+export const TOOLBAR_BUTTON_LABEL = "W";
+
+export const SETTINGS_LABELS = {
+  apiKey: "WakaTime API Key",
+  apiBaseUrl: "WakaTime API URL",
+} as const;
 
 export const DEFAULT_SETTINGS: PluginSettings = {
   apiKey: "",
@@ -18,14 +30,14 @@ export const SETTINGS_SCHEMA: SettingsSchema = [
     key: "apiKey",
     type: "string",
     default: DEFAULT_SETTINGS.apiKey,
-    title: "WakaTime API Key",
+    title: SETTINGS_LABELS.apiKey,
     description: "Your WakaTime API key. Required to send heartbeats.",
   },
   {
     key: "apiBaseUrl",
     type: "string",
     default: DEFAULT_SETTINGS.apiBaseUrl,
-    title: "WakaTime API URL",
+    title: SETTINGS_LABELS.apiBaseUrl,
     description: "WakaTime heartbeats endpoint.",
   },
   {

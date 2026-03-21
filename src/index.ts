@@ -1,6 +1,12 @@
 import "@logseq/libs";
 
-import { STORAGE_KEY } from "./config/constants";
+import {
+  LOG_PREFIX,
+  STORAGE_KEY,
+  TOOLBAR_BUTTON_LABEL,
+  TOOLBAR_CLASS_NAME,
+  TOOLBAR_ITEM_KEY,
+} from "./config/constants";
 import { WakaTimeClient } from "./http/wakatime-client";
 import { HeartbeatFactory } from "./services/heartbeat-factory";
 import { SettingsValidator } from "./services/settings-validator";
@@ -17,7 +23,7 @@ function registerUi(tracker: ActivityTracker, ui: PluginUI, logger: Logger): voi
   logger.debug("Registering toolbar UI item");
 
   logseq.provideStyle(`
-    .wakatime-logseq-toolbar {
+    .${TOOLBAR_CLASS_NAME} {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -40,13 +46,15 @@ function registerUi(tracker: ActivityTracker, ui: PluginUI, logger: Logger): voi
   });
 
   logseq.App.registerUIItem("toolbar", {
-    key: "wakatime-logseq-toolbar",
+    key: TOOLBAR_ITEM_KEY,
     template:
-      '<button type="button" class="button wakatime-logseq-toolbar" data-on-click="toggleWakaTimePanel" title="WakaTime status" aria-label="WakaTime status">W</button>',
+      `<button type="button" class="button ${TOOLBAR_CLASS_NAME}" data-on-click="toggleWakaTimePanel" title="WakaTime status" aria-label="WakaTime status">${TOOLBAR_BUTTON_LABEL}</button>`,
   });
 }
 
 async function main(): Promise<void> {
+  // Composition root: keep runtime wiring here so domain modules stay easy to
+  // test in isolation.
   const logger = new Logger(getSettings);
   const queue = new HeartbeatQueue(STORAGE_KEY, logger);
   const ui = new PluginUI(getSettings, logger);
@@ -82,9 +90,9 @@ async function main(): Promise<void> {
   tracker.initialize();
   await tracker.syncInitialState();
 
-  console.log("[wakatime-logseq] plugin loaded");
+  console.log(LOG_PREFIX, "plugin loaded");
 }
 
 logseq.ready(main).catch((error) => {
-  console.error("[wakatime-logseq] failed to initialize", error);
+  console.error(LOG_PREFIX, "failed to initialize", error);
 });

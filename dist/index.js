@@ -2646,9 +2646,18 @@
   var import_libs = __toESM(require_lsplugin_user(), 1);
 
   // src/config/constants.ts
+  var LOG_PREFIX = "[wakatime-logseq]";
   var STORAGE_KEY = "wakatime-logseq.pending-heartbeats";
   var PLUGIN_ID = "wakatime-logseq/0.1.0";
   var PASSIVE_HEARTBEAT_SECONDS = 120;
+  var ROOT_ELEMENT_ID = "wakatime-logseq-root";
+  var TOOLBAR_ITEM_KEY = "wakatime-logseq-toolbar";
+  var TOOLBAR_CLASS_NAME = "wakatime-logseq-toolbar";
+  var TOOLBAR_BUTTON_LABEL = "W";
+  var SETTINGS_LABELS = {
+    apiKey: "WakaTime API Key",
+    apiBaseUrl: "WakaTime API URL"
+  };
   var DEFAULT_SETTINGS = {
     apiKey: "",
     apiBaseUrl: "https://api.wakatime.com/api/v1/users/current/heartbeats.bulk",
@@ -2662,14 +2671,14 @@
       key: "apiKey",
       type: "string",
       default: DEFAULT_SETTINGS.apiKey,
-      title: "WakaTime API Key",
+      title: SETTINGS_LABELS.apiKey,
       description: "Your WakaTime API key. Required to send heartbeats."
     },
     {
       key: "apiBaseUrl",
       type: "string",
       default: DEFAULT_SETTINGS.apiBaseUrl,
-      title: "WakaTime API URL",
+      title: SETTINGS_LABELS.apiBaseUrl,
       description: "WakaTime heartbeats endpoint."
     },
     {
@@ -2740,10 +2749,10 @@
     getMissingRequiredSettings(settings) {
       const missing = [];
       if (!settings.apiKey.trim()) {
-        missing.push("WakaTime API Key");
+        missing.push(SETTINGS_LABELS.apiKey);
       }
       if (!settings.apiBaseUrl.trim()) {
-        missing.push("WakaTime API URL");
+        missing.push(SETTINGS_LABELS.apiBaseUrl);
       }
       return missing;
     }
@@ -3267,6 +3276,9 @@
   var WriteChangeDetector = _WriteChangeDetector;
 
   // src/ui/plugin-ui.ts
+  var PANEL_WIDTH = 392;
+  var PANEL_HEIGHT = 720;
+  var PANEL_MIN_OFFSET = 24;
   var INITIAL_UI_STATE = {
     pageName: "Waiting for navigation",
     entity: "Workspace/Logseq",
@@ -3293,7 +3305,12 @@
       this.handlers = handlers;
     }
     init() {
-      this.logger.debug("Plugin UI init");
+      this.logger.debug("Plugin UI init", {
+        locationHref: window.location.href,
+        readyState: document.readyState,
+        rootElementId: ROOT_ELEMENT_ID,
+        rootExists: Boolean(document.getElementById(ROOT_ELEMENT_ID))
+      });
       this.render();
       this.attachEvents();
     }
@@ -3309,8 +3326,36 @@
     get visible() {
       return this.state.visible;
     }
+    applyHostLayout() {
+      const left = Math.max(PANEL_MIN_OFFSET, Math.floor((window.innerWidth - PANEL_WIDTH) / 2));
+      const top2 = Math.max(PANEL_MIN_OFFSET, Math.floor((window.innerHeight - PANEL_HEIGHT) / 2));
+      logseq.setMainUIAttrs({
+        draggable: true,
+        resizable: false
+      });
+      logseq.setMainUIInlineStyle({
+        position: "fixed",
+        zIndex: 11,
+        left: `${left}px`,
+        top: `${top2}px`,
+        width: `${PANEL_WIDTH}px`,
+        minWidth: `${PANEL_WIDTH}px`,
+        maxWidth: `${PANEL_WIDTH}px`,
+        height: `${PANEL_HEIGHT}px`,
+        minHeight: `${PANEL_HEIGHT}px`,
+        maxHeight: `${PANEL_HEIGHT}px`,
+        background: "transparent",
+        overflow: "hidden"
+      });
+      this.logger.debug("Plugin UI host layout applied", {
+        panelHeight: PANEL_HEIGHT,
+        panelWidth: PANEL_WIDTH,
+        left,
+        top: top2
+      });
+    }
     render() {
-      this.appContainer ?? (this.appContainer = document.getElementById("app"));
+      this.appContainer ?? (this.appContainer = document.getElementById(ROOT_ELEMENT_ID));
       if (!this.appContainer) {
         this.logger.error("Plugin UI container not found during render");
         return;
@@ -3363,9 +3408,12 @@
       </div>
       <p class="footer">Configure your API key in plugin settings to enable WakaTime delivery.</p>
     `;
+      if (this.state.visible) {
+        this.applyHostLayout();
+      }
     }
     attachEvents() {
-      this.appContainer ?? (this.appContainer = document.getElementById("app"));
+      this.appContainer ?? (this.appContainer = document.getElementById(ROOT_ELEMENT_ID));
       if (!this.appContainer) {
         this.logger.debug("Plugin UI container not found during event binding");
         return;
@@ -3402,11 +3450,7 @@
       });
       this.update({ visible });
       if (visible) {
-        logseq.setMainUIInlineStyle({
-          zIndex: 11,
-          right: "1rem",
-          top: "4.25rem"
-        });
+        this.applyHostLayout();
         logseq.showMainUI({ autoFocus: true });
         this.logger.debug("Plugin UI showMainUI called", {
           mainUIVisible: logseq.isMainUIVisible
@@ -3430,24 +3474,24 @@
         return;
       }
       if (payload === void 0) {
-        console.log("[wakatime-logseq]", message);
+        console.log(LOG_PREFIX, message);
         return;
       }
-      console.log("[wakatime-logseq]", message, payload);
+      console.log(LOG_PREFIX, message, payload);
     }
     warn(message, payload) {
       if (payload === void 0) {
-        console.warn("[wakatime-logseq]", message);
+        console.warn(LOG_PREFIX, message);
         return;
       }
-      console.warn("[wakatime-logseq]", message, payload);
+      console.warn(LOG_PREFIX, message, payload);
     }
     error(message, payload) {
       if (payload === void 0) {
-        console.error("[wakatime-logseq]", message);
+        console.error(LOG_PREFIX, message);
         return;
       }
-      console.error("[wakatime-logseq]", message, payload);
+      console.error(LOG_PREFIX, message, payload);
     }
   };
 
@@ -3456,7 +3500,7 @@
     ui.init();
     logger.debug("Registering toolbar UI item");
     logseq.provideStyle(`
-    .wakatime-logseq-toolbar {
+    .${TOOLBAR_CLASS_NAME} {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -3477,8 +3521,8 @@
       }
     });
     logseq.App.registerUIItem("toolbar", {
-      key: "wakatime-logseq-toolbar",
-      template: '<button type="button" class="button wakatime-logseq-toolbar" data-on-click="toggleWakaTimePanel" title="WakaTime status" aria-label="WakaTime status">W</button>'
+      key: TOOLBAR_ITEM_KEY,
+      template: `<button type="button" class="button ${TOOLBAR_CLASS_NAME}" data-on-click="toggleWakaTimePanel" title="WakaTime status" aria-label="WakaTime status">${TOOLBAR_BUTTON_LABEL}</button>`
     });
   }
   async function main() {
@@ -3515,10 +3559,10 @@
     registerUi(tracker, ui, logger);
     tracker.initialize();
     await tracker.syncInitialState();
-    console.log("[wakatime-logseq] plugin loaded");
+    console.log(LOG_PREFIX, "plugin loaded");
   }
   logseq.ready(main).catch((error) => {
-    console.error("[wakatime-logseq] failed to initialize", error);
+    console.error(LOG_PREFIX, "failed to initialize", error);
   });
 })();
 /*! Bundled license information:

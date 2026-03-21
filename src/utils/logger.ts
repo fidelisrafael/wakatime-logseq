@@ -1,3 +1,4 @@
+import { LOG_PREFIX } from "../config/constants";
 import type { PluginSettings } from "../types";
 
 export class Logger {
@@ -9,28 +10,28 @@ export class Logger {
     }
 
     if (payload === undefined) {
-      console.log("[wakatime-logseq]", message);
+      console.log(LOG_PREFIX, message);
       return;
     }
 
-    console.log("[wakatime-logseq]", message, payload);
+    console.log(LOG_PREFIX, message, payload);
   }
 
   warn(message: string, payload?: unknown): void {
     if (payload === undefined) {
-      console.warn("[wakatime-logseq]", message);
+      console.warn(LOG_PREFIX, message);
       return;
     }
 
-    console.warn("[wakatime-logseq]", message, payload);
+    console.warn(LOG_PREFIX, message, payload);
   }
 
   error(message: string, payload?: unknown): void {
     if (payload === undefined) {
-      console.error("[wakatime-logseq]", message);
+      console.error(LOG_PREFIX, message);
       return;
     }
 
-    console.error("[wakatime-logseq]", message, payload);
+    console.error(LOG_PREFIX, message, payload);
   }
 }
