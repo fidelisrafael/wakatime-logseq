@@ -2650,6 +2650,8 @@
   var STORAGE_KEY = "wakatime-logseq.pending-heartbeats";
   var PLUGIN_ID = "wakatime-logseq/0.1.0";
   var PASSIVE_HEARTBEAT_SECONDS = 120;
+  var HEARTBEAT_QUEUE_MAX_SIZE = 200;
+  var WAKATIME_REQUEST_TIMEOUT_MS = 15e3;
   var ROOT_ELEMENT_ID = "wakatime-logseq-root";
   var TOOLBAR_ITEM_KEY = "wakatime-logseq-toolbar";
   var TOOLBAR_CLASS_NAME = "wakatime-logseq-toolbar";
@@ -2714,17 +2716,34 @@
 
   // src/http/wakatime-client.ts
   var WakaTimeClient = class {
+    constructor(requestTimeoutMs = WAKATIME_REQUEST_TIMEOUT_MS) {
+      this.requestTimeoutMs = requestTimeoutMs;
+    }
     async sendHeartbeats(apiBaseHost, apiKey, heartbeats) {
-      const response = await fetch(this.buildBulkHeartbeatsUrl(apiBaseHost), {
-        method: "POST",
-        headers: {
-          Authorization: `Basic ${btoa(`${apiKey.trim()}:`)}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(heartbeats)
-      });
-      if (!response.ok) {
-        throw new Error(`WakaTime returned ${response.status}`);
+      const controller = new AbortController();
+      const timeoutId = globalThis.setTimeout(() => {
+        controller.abort();
+      }, this.requestTimeoutMs);
+      try {
+        const response = await fetch(this.buildBulkHeartbeatsUrl(apiBaseHost), {
+          method: "POST",
+          headers: {
+            Authorization: `Basic ${btoa(`${apiKey.trim()}:`)}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(heartbeats),
+          signal: controller.signal
+        });
+        if (!response.ok) {
+          throw new Error(`WakaTime returned ${response.status}`);
+        }
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          throw new Error(`WakaTime request timed out after ${this.requestTimeoutMs}ms`);
+        }
+        throw error;
+      } finally {
+        globalThis.clearTimeout(timeoutId);
       }
     }
     buildBulkHeartbeatsUrl(apiBaseHost) {
@@ -2804,7 +2823,13 @@
       }
       try {
         const raw = storage.getItem(this.storageKey);
-        this.queue = raw ? JSON.parse(raw) : [];
+        const parsed = raw ? JSON.parse(raw) : [];
+        this.queue = parsed.slice(-HEARTBEAT_QUEUE_MAX_SIZE);
+        if (parsed.length > HEARTBEAT_QUEUE_MAX_SIZE) {
+          this.logger.warn(
+            `Loaded ${parsed.length - HEARTBEAT_QUEUE_MAX_SIZE} excess heartbeats from storage and discarded the oldest entries`
+          );
+        }
       } catch (error) {
         this.logger.warn("Failed to load queue", error);
         this.queue = [];
@@ -2817,15 +2842,22 @@
         return;
       }
       try {
-        storage.setItem(this.storageKey, JSON.stringify(this.queue.slice(-200)));
+        storage.setItem(this.storageKey, JSON.stringify(this.queue));
       } catch (error) {
         this.logger.warn("Failed to persist queue", error);
       }
     }
     enqueue(heartbeat) {
       this.queue.push(heartbeat);
-      this.queue = this.queue.slice(-200);
+      const droppedCount = Math.max(0, this.queue.length - HEARTBEAT_QUEUE_MAX_SIZE);
+      if (droppedCount > 0) {
+        this.queue = this.queue.slice(-HEARTBEAT_QUEUE_MAX_SIZE);
+        this.logger.warn(
+          `Queue capacity reached; dropped ${droppedCount} oldest heartbeat${droppedCount === 1 ? "" : "s"}`
+        );
+      }
       this.persist();
+      return droppedCount;
     }
     getItems() {
       return [...this.queue];
@@ -2855,9 +2887,13 @@
       this.pollTimer = null;
       this.writeTimer = null;
       this.flushing = false;
+      this.disposed = false;
       this.lastValidationMessage = null;
+      this.lastQueueWarningMessage = null;
+      this.cleanupCallbacks = [];
     }
     initialize() {
+      this.disposed = false;
       this.deps.queue.load();
       this.deps.ui.update({ queueSize: this.deps.queue.size });
       this.syncSettingsValidation(true);
@@ -2867,6 +2903,35 @@
     }
     async syncInitialState() {
       await this.trackNavigation(true);
+    }
+    async shutdown() {
+      await this.flushQueue(true);
+      this.dispose();
+    }
+    dispose() {
+      if (this.disposed) {
+        return;
+      }
+      this.disposed = true;
+      if (this.flushTimer !== null) {
+        window.clearInterval(this.flushTimer);
+        this.flushTimer = null;
+      }
+      if (this.pollTimer !== null) {
+        window.clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+      if (this.writeTimer !== null) {
+        window.clearInterval(this.writeTimer);
+        this.writeTimer = null;
+      }
+      for (const cleanup of this.cleanupCallbacks.splice(0)) {
+        try {
+          cleanup();
+        } catch (error) {
+          this.deps.logger.debug("Listener cleanup failed", error);
+        }
+      }
     }
     togglePanel() {
       this.deps.logger.debug("Tracker togglePanel", {
@@ -2889,10 +2954,15 @@
       void this.flushQueue(true);
     }
     enqueueHeartbeat(heartbeat) {
-      this.deps.queue.enqueue(heartbeat);
+      const droppedCount = this.deps.queue.enqueue(heartbeat);
+      const queueWarning = droppedCount > 0 ? `Queue capacity reached; dropped ${droppedCount} oldest heartbeat${droppedCount === 1 ? "" : "s"}` : null;
+      if (queueWarning && queueWarning !== this.lastQueueWarningMessage) {
+        this.lastQueueWarningMessage = queueWarning;
+        void logseq.UI.showMsg(queueWarning, "warning");
+      }
       this.deps.ui.update({
         lastHeartbeatAt: Date.now(),
-        lastError: null,
+        lastError: queueWarning,
         queueSize: this.deps.queue.size
       });
       this.deps.logger.debug("Heartbeat queued", heartbeat);
@@ -2901,6 +2971,9 @@
       return this.deps.heartbeatFactory.create(context, isWrite);
     }
     async trackNavigation(force = false) {
+      if (this.disposed) {
+        return;
+      }
       this.currentContext = await this.deps.resolver.resolve();
       const now = Date.now();
       const sameEntity = this.currentContext.entity === this.lastNavigationEntity;
@@ -2918,6 +2991,9 @@
       void this.flushQueue();
     }
     async trackWriteActivity() {
+      if (this.disposed) {
+        return;
+      }
       const now = Date.now();
       this.lastWriteActivityAt = now;
       const throttleMs = Math.max(10, this.deps.getSettings().writeThrottleSeconds) * 1e3;
@@ -2927,7 +3003,7 @@
       await this.sendWriteHeartbeat(now);
     }
     async flushQueue(force = false) {
-      if (this.flushing || this.deps.queue.size === 0) {
+      if (this.disposed || this.flushing || this.deps.queue.size === 0) {
         return;
       }
       const settings = this.deps.getSettings();
@@ -2970,12 +3046,15 @@
     installWriteListeners() {
       const onChanged = logseq.DB.onChanged;
       if (onChanged) {
-        onChanged((event) => {
+        const unsubscribe = onChanged((event) => {
           if (!this.deps.writeChangeDetector.shouldTrack(event)) {
             return;
           }
           void this.trackWriteActivity();
         });
+        if (typeof unsubscribe === "function") {
+          this.cleanupCallbacks.push(unsubscribe);
+        }
         return;
       }
       this.installEditorFallbackListeners();
@@ -2990,52 +3069,63 @@
         this.deps.logger.debug("Parent document is not accessible");
       }
       for (const doc of docs) {
-        doc.addEventListener(
-          "input",
-          (event) => {
-            if (this.isEditableTarget(event.target)) {
-              void this.trackWriteActivity();
-            }
-          },
-          true
-        );
-        doc.addEventListener(
-          "paste",
-          (event) => {
-            if (this.isEditableTarget(event.target)) {
-              void this.trackWriteActivity();
-            }
-          },
-          true
-        );
+        const inputHandler = (event) => {
+          if (this.isEditableTarget(event.target)) {
+            void this.trackWriteActivity();
+          }
+        };
+        const pasteHandler = (event) => {
+          if (this.isEditableTarget(event.target)) {
+            void this.trackWriteActivity();
+          }
+        };
+        doc.addEventListener("input", inputHandler, true);
+        doc.addEventListener("paste", pasteHandler, true);
+        this.cleanupCallbacks.push(() => {
+          doc.removeEventListener("input", inputHandler, true);
+          doc.removeEventListener("paste", pasteHandler, true);
+        });
       }
     }
     installRouteListeners() {
       try {
         const onRouteChanged = logseq.App.onRouteChanged;
-        onRouteChanged?.(() => {
+        const unsubscribe = onRouteChanged?.(() => {
           void this.trackNavigation(true);
         });
+        if (typeof unsubscribe === "function") {
+          this.cleanupCallbacks.push(unsubscribe);
+        }
       } catch (error) {
         this.deps.logger.debug("Logseq route hook unavailable", error);
       }
       try {
         const routeWindow = parent?.window ?? window;
-        routeWindow.addEventListener("hashchange", () => {
+        const hashChangeHandler = () => {
           void this.trackNavigation(true);
-        });
-        routeWindow.addEventListener("beforeunload", () => {
+        };
+        const beforeUnloadHandler = () => {
           void this.flushQueue();
+        };
+        routeWindow.addEventListener("hashchange", hashChangeHandler);
+        routeWindow.addEventListener("beforeunload", beforeUnloadHandler);
+        this.cleanupCallbacks.push(() => {
+          routeWindow.removeEventListener("hashchange", hashChangeHandler);
+          routeWindow.removeEventListener("beforeunload", beforeUnloadHandler);
         });
       } catch (error) {
         this.deps.logger.debug("Window route listeners unavailable", error);
       }
-      document.addEventListener("visibilitychange", () => {
+      const visibilityChangeHandler = () => {
         if (document.visibilityState === "hidden") {
           void this.flushQueue();
           return;
         }
         void this.trackNavigation(false);
+      };
+      document.addEventListener("visibilitychange", visibilityChangeHandler);
+      this.cleanupCallbacks.push(() => {
+        document.removeEventListener("visibilitychange", visibilityChangeHandler);
       });
     }
     installTimers() {
@@ -3059,6 +3149,9 @@
       }, 1e3);
     }
     async trackContinuousWriteActivity() {
+      if (this.disposed) {
+        return;
+      }
       const now = Date.now();
       const throttleMs = Math.max(10, this.deps.getSettings().writeThrottleSeconds) * 1e3;
       const recentlyActive = now - this.lastWriteActivityAt <= throttleMs;
@@ -3069,6 +3162,9 @@
       await this.sendWriteHeartbeat(now);
     }
     async sendWriteHeartbeat(now = Date.now()) {
+      if (this.disposed) {
+        return;
+      }
       this.currentContext = await this.deps.resolver.resolve();
       this.lastWriteHeartbeatAt = now;
       this.deps.ui.update({
@@ -3562,6 +3658,9 @@
     });
     registerUi(tracker, ui, logger);
     tracker.initialize();
+    logseq.beforeunload(async () => {
+      await tracker.shutdown();
+    });
     await tracker.syncInitialState();
     console.log(LOG_PREFIX, "plugin loaded");
   }

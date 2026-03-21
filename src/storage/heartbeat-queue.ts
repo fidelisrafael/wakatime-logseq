@@ -1,6 +1,7 @@
-import { safeLocalStorage } from "../utils/storage";
+import { HEARTBEAT_QUEUE_MAX_SIZE } from "../config/constants";
 import type { WakaTimeHeartbeat } from "../types";
 import type { Logger } from "../utils/logger";
+import { safeLocalStorage } from "../utils/storage";
 
 export class HeartbeatQueue {
   private queue: WakaTimeHeartbeat[] = [];
@@ -18,7 +19,14 @@ export class HeartbeatQueue {
 
     try {
       const raw = storage.getItem(this.storageKey);
-      this.queue = raw ? (JSON.parse(raw) as WakaTimeHeartbeat[]) : [];
+      const parsed = raw ? (JSON.parse(raw) as WakaTimeHeartbeat[]) : [];
+      this.queue = parsed.slice(-HEARTBEAT_QUEUE_MAX_SIZE);
+
+      if (parsed.length > HEARTBEAT_QUEUE_MAX_SIZE) {
+        this.logger.warn(
+          `Loaded ${parsed.length - HEARTBEAT_QUEUE_MAX_SIZE} excess heartbeats from storage and discarded the oldest entries`,
+        );
+      }
     } catch (error) {
       this.logger.warn("Failed to load queue", error);
       this.queue = [];
@@ -34,16 +42,25 @@ export class HeartbeatQueue {
     }
 
     try {
-      storage.setItem(this.storageKey, JSON.stringify(this.queue.slice(-200)));
+      storage.setItem(this.storageKey, JSON.stringify(this.queue));
     } catch (error) {
       this.logger.warn("Failed to persist queue", error);
     }
   }
 
-  enqueue(heartbeat: WakaTimeHeartbeat): void {
+  enqueue(heartbeat: WakaTimeHeartbeat): number {
     this.queue.push(heartbeat);
-    this.queue = this.queue.slice(-200);
+
+    const droppedCount = Math.max(0, this.queue.length - HEARTBEAT_QUEUE_MAX_SIZE);
+    if (droppedCount > 0) {
+      this.queue = this.queue.slice(-HEARTBEAT_QUEUE_MAX_SIZE);
+      this.logger.warn(
+        `Queue capacity reached; dropped ${droppedCount} oldest heartbeat${droppedCount === 1 ? "" : "s"}`,
+      );
+    }
+
     this.persist();
+    return droppedCount;
   }
 
   getItems(): WakaTimeHeartbeat[] {

@@ -10,7 +10,7 @@ import {
 import { WakaTimeClient } from "./http/wakatime-client";
 import { HeartbeatFactory } from "./services/heartbeat-factory";
 import { SettingsValidator } from "./services/settings-validator";
-import { registerSettings, getSettings } from "./settings/runtime";
+import { getSettings, registerSettings } from "./settings/runtime";
 import { HeartbeatQueue } from "./storage/heartbeat-queue";
 import { ActivityTracker } from "./tracking/activity-tracker";
 import { PageContextResolver } from "./tracking/page-context-resolver";
@@ -88,6 +88,9 @@ async function main(): Promise<void> {
   });
   registerUi(tracker, ui, logger);
   tracker.initialize();
+  logseq.beforeunload(async () => {
+    await tracker.shutdown();
+  });
   await tracker.syncInitialState();
 
   console.log(LOG_PREFIX, "plugin loaded");

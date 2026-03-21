@@ -4,8 +4,8 @@ import type { HeartbeatFactory } from "../services/heartbeat-factory";
 import type { SettingsValidator } from "../services/settings-validator";
 import type { HeartbeatQueue } from "../storage/heartbeat-queue";
 import type { DatabaseChangeEvent, PageContext, PluginSettings, WakaTimeHeartbeat } from "../types";
-import type { Logger } from "../utils/logger";
 import type { PluginUI } from "../ui/plugin-ui";
+import type { Logger } from "../utils/logger";
 import type { PageContextResolver } from "./page-context-resolver";
 import type { WriteChangeDetector } from "./write-change-detector";
 
@@ -31,11 +31,15 @@ export class ActivityTracker {
   private pollTimer: number | null = null;
   private writeTimer: number | null = null;
   private flushing = false;
+  private disposed = false;
   private lastValidationMessage: string | null = null;
+  private lastQueueWarningMessage: string | null = null;
+  private cleanupCallbacks: Array<() => void> = [];
 
   constructor(private readonly deps: TrackerDependencies) {}
 
   initialize(): void {
+    this.disposed = false;
     this.deps.queue.load();
     this.deps.ui.update({ queueSize: this.deps.queue.size });
     // Surface missing required settings as soon as the plugin starts so the
@@ -50,6 +54,42 @@ export class ActivityTracker {
 
   async syncInitialState(): Promise<void> {
     await this.trackNavigation(true);
+  }
+
+  async shutdown(): Promise<void> {
+    await this.flushQueue(true);
+    this.dispose();
+  }
+
+  dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+
+    this.disposed = true;
+
+    if (this.flushTimer !== null) {
+      window.clearInterval(this.flushTimer);
+      this.flushTimer = null;
+    }
+
+    if (this.pollTimer !== null) {
+      window.clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+
+    if (this.writeTimer !== null) {
+      window.clearInterval(this.writeTimer);
+      this.writeTimer = null;
+    }
+
+    for (const cleanup of this.cleanupCallbacks.splice(0)) {
+      try {
+        cleanup();
+      } catch (error) {
+        this.deps.logger.debug("Listener cleanup failed", error);
+      }
+    }
   }
 
   togglePanel(): void {
@@ -77,10 +117,20 @@ export class ActivityTracker {
   }
 
   private enqueueHeartbeat(heartbeat: WakaTimeHeartbeat): void {
-    this.deps.queue.enqueue(heartbeat);
+    const droppedCount = this.deps.queue.enqueue(heartbeat);
+    const queueWarning =
+      droppedCount > 0
+        ? `Queue capacity reached; dropped ${droppedCount} oldest heartbeat${droppedCount === 1 ? "" : "s"}`
+        : null;
+
+    if (queueWarning && queueWarning !== this.lastQueueWarningMessage) {
+      this.lastQueueWarningMessage = queueWarning;
+      void logseq.UI.showMsg(queueWarning, "warning");
+    }
+
     this.deps.ui.update({
       lastHeartbeatAt: Date.now(),
-      lastError: null,
+      lastError: queueWarning,
       queueSize: this.deps.queue.size,
     });
     this.deps.logger.debug("Heartbeat queued", heartbeat);
@@ -91,6 +141,10 @@ export class ActivityTracker {
   }
 
   private async trackNavigation(force = false): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+
     this.currentContext = await this.deps.resolver.resolve();
     const now = Date.now();
     const sameEntity = this.currentContext.entity === this.lastNavigationEntity;
@@ -111,6 +165,10 @@ export class ActivityTracker {
   }
 
   private async trackWriteActivity(): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+
     const now = Date.now();
     this.lastWriteActivityAt = now;
     const throttleMs = Math.max(10, this.deps.getSettings().writeThrottleSeconds) * 1000;
@@ -122,7 +180,7 @@ export class ActivityTracker {
   }
 
   private async flushQueue(force = false): Promise<void> {
-    if (this.flushing || this.deps.queue.size === 0) {
+    if (this.disposed || this.flushing || this.deps.queue.size === 0) {
       return;
     }
 
@@ -169,17 +227,21 @@ export class ActivityTracker {
 
   private installWriteListeners(): void {
     const onChanged = (logseq.DB as unknown as {
-      onChanged?: (callback: (event: DatabaseChangeEvent) => void) => void;
+      onChanged?: (callback: (event: DatabaseChangeEvent) => void) => void | (() => void);
     }).onChanged;
 
     if (onChanged) {
-      onChanged((event) => {
+      const unsubscribe = onChanged((event) => {
         if (!this.deps.writeChangeDetector.shouldTrack(event)) {
           return;
         }
 
         void this.trackWriteActivity();
       });
+
+      if (typeof unsubscribe === "function") {
+        this.cleanupCallbacks.push(unsubscribe);
+      }
       return;
     }
 
@@ -198,25 +260,23 @@ export class ActivityTracker {
     }
 
     for (const doc of docs) {
-      doc.addEventListener(
-        "input",
-        (event) => {
-          if (this.isEditableTarget(event.target)) {
-            void this.trackWriteActivity();
-          }
-        },
-        true,
-      );
+      const inputHandler = (event: Event) => {
+        if (this.isEditableTarget(event.target)) {
+          void this.trackWriteActivity();
+        }
+      };
+      const pasteHandler = (event: Event) => {
+        if (this.isEditableTarget(event.target)) {
+          void this.trackWriteActivity();
+        }
+      };
 
-      doc.addEventListener(
-        "paste",
-        (event) => {
-          if (this.isEditableTarget(event.target)) {
-            void this.trackWriteActivity();
-          }
-        },
-        true,
-      );
+      doc.addEventListener("input", inputHandler, true);
+      doc.addEventListener("paste", pasteHandler, true);
+      this.cleanupCallbacks.push(() => {
+        doc.removeEventListener("input", inputHandler, true);
+        doc.removeEventListener("paste", pasteHandler, true);
+      });
     }
   }
 
@@ -224,34 +284,50 @@ export class ActivityTracker {
     // Route changes are the primary source for browsing heartbeats.
     try {
       const onRouteChanged = (logseq.App as unknown as {
-        onRouteChanged?: (callback: () => void) => void;
+        onRouteChanged?: (callback: () => void) => void | (() => void);
       }).onRouteChanged;
-      onRouteChanged?.(() => {
+      const unsubscribe = onRouteChanged?.(() => {
         void this.trackNavigation(true);
       });
+
+      if (typeof unsubscribe === "function") {
+        this.cleanupCallbacks.push(unsubscribe);
+      }
     } catch (error) {
       this.deps.logger.debug("Logseq route hook unavailable", error);
     }
 
     try {
       const routeWindow = parent?.window ?? window;
-      routeWindow.addEventListener("hashchange", () => {
+      const hashChangeHandler = () => {
         void this.trackNavigation(true);
-      });
-      routeWindow.addEventListener("beforeunload", () => {
+      };
+      const beforeUnloadHandler = () => {
         void this.flushQueue();
+      };
+
+      routeWindow.addEventListener("hashchange", hashChangeHandler);
+      routeWindow.addEventListener("beforeunload", beforeUnloadHandler);
+      this.cleanupCallbacks.push(() => {
+        routeWindow.removeEventListener("hashchange", hashChangeHandler);
+        routeWindow.removeEventListener("beforeunload", beforeUnloadHandler);
       });
     } catch (error) {
       this.deps.logger.debug("Window route listeners unavailable", error);
     }
 
-    document.addEventListener("visibilitychange", () => {
+    const visibilityChangeHandler = () => {
       if (document.visibilityState === "hidden") {
         void this.flushQueue();
         return;
       }
 
       void this.trackNavigation(false);
+    };
+
+    document.addEventListener("visibilitychange", visibilityChangeHandler);
+    this.cleanupCallbacks.push(() => {
+      document.removeEventListener("visibilitychange", visibilityChangeHandler);
     });
   }
 
@@ -285,6 +361,10 @@ export class ActivityTracker {
   }
 
   private async trackContinuousWriteActivity(): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+
     const now = Date.now();
     const throttleMs = Math.max(10, this.deps.getSettings().writeThrottleSeconds) * 1000;
     const recentlyActive = now - this.lastWriteActivityAt <= throttleMs;
@@ -298,6 +378,10 @@ export class ActivityTracker {
   }
 
   private async sendWriteHeartbeat(now = Date.now()): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+
     this.currentContext = await this.deps.resolver.resolve();
     this.lastWriteHeartbeatAt = now;
     this.deps.ui.update({
