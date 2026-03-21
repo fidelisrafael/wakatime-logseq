@@ -3,6 +3,7 @@ import "@logseq/libs";
 import { STORAGE_KEY } from "./config/constants";
 import { WakaTimeClient } from "./http/wakatime-client";
 import { HeartbeatFactory } from "./services/heartbeat-factory";
+import { SettingsValidator } from "./services/settings-validator";
 import { registerSettings, getSettings } from "./settings/runtime";
 import { HeartbeatQueue } from "./storage/heartbeat-queue";
 import { ActivityTracker } from "./tracking/activity-tracker";
@@ -29,9 +30,6 @@ function registerUi(tracker: ActivityTracker, ui: PluginUI): void {
     toggleWakaTimePanel() {
       tracker.togglePanel();
     },
-    openWakaTimeSettings() {
-      tracker.openSettings();
-    },
   });
 
   logseq.App.registerUIItem("toolbar", {
@@ -40,11 +38,6 @@ function registerUi(tracker: ActivityTracker, ui: PluginUI): void {
       '<a class="button wakatime-logseq-toolbar" data-on-click="toggleWakaTimePanel" title="WakaTime status">W</a>',
   });
 
-  logseq.App.registerUIItem("pagebar", {
-    key: "wakatime-logseq-settings",
-    template:
-      '<a class="button wakatime-logseq-toolbar" data-on-click="openWakaTimeSettings" title="WakaTime settings">WK</a>',
-  });
 }
 
 async function main(): Promise<void> {
@@ -54,6 +47,7 @@ async function main(): Promise<void> {
   const resolver = new PageContextResolver(() => getSettings().projectName);
   const client = new WakaTimeClient();
   const heartbeatFactory = new HeartbeatFactory();
+  const settingsValidator = new SettingsValidator();
   const writeChangeDetector = new WriteChangeDetector();
   const tracker = new ActivityTracker({
     getSettings,
@@ -64,6 +58,7 @@ async function main(): Promise<void> {
     logger,
     heartbeatFactory,
     writeChangeDetector,
+    settingsValidator,
   });
   ui.setHandlers({
     onFlush: () => {

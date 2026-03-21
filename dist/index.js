@@ -2735,6 +2735,27 @@
     }
   };
 
+  // src/services/settings-validator.ts
+  var SettingsValidator = class {
+    getMissingRequiredSettings(settings) {
+      const missing = [];
+      if (!settings.apiKey.trim()) {
+        missing.push("WakaTime API Key");
+      }
+      if (!settings.apiBaseUrl.trim()) {
+        missing.push("WakaTime API URL");
+      }
+      return missing;
+    }
+    getErrorMessage(settings) {
+      const missing = this.getMissingRequiredSettings(settings);
+      if (missing.length === 0) {
+        return null;
+      }
+      return `Missing required settings: ${missing.join(", ")}`;
+    }
+  };
+
   // src/settings/runtime.ts
   function getSettings() {
     return {
@@ -2821,10 +2842,12 @@
       this.pollTimer = null;
       this.writeTimer = null;
       this.flushing = false;
+      this.lastValidationMessage = null;
     }
     initialize() {
       this.deps.queue.load();
       this.deps.ui.update({ queueSize: this.deps.queue.size });
+      this.syncSettingsValidation(false);
       this.installWriteListeners();
       this.installRouteListeners();
       this.installTimers();
@@ -2833,16 +2856,16 @@
       await this.trackNavigation(true);
     }
     togglePanel() {
+      this.syncSettingsValidation(true, true);
       this.deps.ui.setVisible(!this.deps.ui.visible);
     }
     openSettings() {
+      this.syncSettingsValidation(true);
       logseq.showSettingsUI();
     }
     handleSettingsChanged() {
       this.installTimers();
-      this.deps.ui.update({
-        apiKeyConfigured: this.deps.getSettings().apiKey.trim().length > 0
-      });
+      this.syncSettingsValidation(false);
       void this.flushQueue();
     }
     flushNow() {
@@ -2890,12 +2913,14 @@
       if (this.flushing || this.deps.queue.size === 0) {
         return;
       }
-      const { apiKey, apiBaseUrl } = this.deps.getSettings();
-      if (!apiKey.trim()) {
-        this.deps.logger.debug("API key not configured; queue retained");
-        this.deps.ui.update({ lastError: force ? "API key is not configured" : null });
+      const settings = this.deps.getSettings();
+      const validationError = this.deps.settingsValidator.getErrorMessage(settings);
+      if (validationError) {
+        this.deps.logger.debug("Required settings are missing; queue retained");
+        this.syncSettingsValidation(force);
         return;
       }
+      const { apiKey, apiBaseUrl } = settings;
       this.flushing = true;
       this.deps.ui.update({ flushInProgress: true, lastError: null });
       const batch = this.deps.queue.getBatch(25);
@@ -2914,10 +2939,12 @@
         });
       } catch (error) {
         this.deps.logger.warn("Failed to flush heartbeats", error);
+        const message = error instanceof Error ? error.message : "Failed to communicate with the WakaTime API";
         this.deps.ui.update({
           flushInProgress: false,
-          lastError: error instanceof Error ? error.message : "Failed to send heartbeats"
+          lastError: message
         });
+        void logseq.UI.showMsg(`WakaTime error: ${message}`, "error");
       } finally {
         this.flushing = false;
         this.deps.ui.update({ flushInProgress: false, queueSize: this.deps.queue.size });
@@ -3033,6 +3060,22 @@
       });
       this.enqueueHeartbeat(this.toHeartbeat(this.currentContext, true));
       void this.flushQueue();
+    }
+    syncSettingsValidation(showAlert, forceAlert = false) {
+      const validationError = this.deps.settingsValidator.getErrorMessage(this.deps.getSettings());
+      this.deps.ui.update({
+        apiKeyConfigured: !validationError,
+        lastError: validationError
+      });
+      if (!validationError) {
+        this.lastValidationMessage = null;
+        return;
+      }
+      if (!showAlert || !forceAlert && validationError === this.lastValidationMessage) {
+        return;
+      }
+      this.lastValidationMessage = validationError;
+      void logseq.UI.showMsg(validationError, "warning");
     }
     isEditableTarget(target) {
       if (!target || typeof target.nodeType !== "number") {
@@ -3332,12 +3375,28 @@
     }
     setVisible(visible) {
       this.update({ visible });
-      logseq.showMainUI({ autoFocus: visible });
+      logseq.setMainUIAttrs({
+        draggable: true,
+        resizable: false
+      });
       logseq.setMainUIInlineStyle({
+        position: "fixed",
         zIndex: 11,
         right: "1rem",
-        top: "4.25rem"
+        top: "4.25rem",
+        width: "392px",
+        maxHeight: "calc(100vh - 5.25rem)",
+        height: "fit-content",
+        background: "transparent",
+        boxShadow: "none",
+        overflow: "visible",
+        pointerEvents: visible ? "auto" : "none"
       });
+      if (visible) {
+        logseq.showMainUI({ autoFocus: true });
+        return;
+      }
+      logseq.hideMainUI({ restoreEditingCursor: true });
     }
   };
 
@@ -3388,18 +3447,11 @@
     logseq.provideModel({
       toggleWakaTimePanel() {
         tracker.togglePanel();
-      },
-      openWakaTimeSettings() {
-        tracker.openSettings();
       }
     });
     logseq.App.registerUIItem("toolbar", {
       key: "wakatime-logseq-toolbar",
       template: '<a class="button wakatime-logseq-toolbar" data-on-click="toggleWakaTimePanel" title="WakaTime status">W</a>'
-    });
-    logseq.App.registerUIItem("pagebar", {
-      key: "wakatime-logseq-settings",
-      template: '<a class="button wakatime-logseq-toolbar" data-on-click="openWakaTimeSettings" title="WakaTime settings">WK</a>'
     });
   }
   async function main() {
@@ -3409,6 +3461,7 @@
     const resolver = new PageContextResolver(() => getSettings().projectName);
     const client = new WakaTimeClient();
     const heartbeatFactory = new HeartbeatFactory();
+    const settingsValidator = new SettingsValidator();
     const writeChangeDetector = new WriteChangeDetector();
     const tracker = new ActivityTracker({
       getSettings,
@@ -3418,7 +3471,8 @@
       ui,
       logger,
       heartbeatFactory,
-      writeChangeDetector
+      writeChangeDetector,
+      settingsValidator
     });
     ui.setHandlers({
       onFlush: () => {

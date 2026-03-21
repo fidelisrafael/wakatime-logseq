@@ -1,6 +1,7 @@
 import { PASSIVE_HEARTBEAT_SECONDS } from "../config/constants";
 import { WakaTimeClient } from "../http/wakatime-client";
 import { HeartbeatFactory } from "../services/heartbeat-factory";
+import { SettingsValidator } from "../services/settings-validator";
 import { HeartbeatQueue } from "../storage/heartbeat-queue";
 import type { DatabaseChangeEvent, PageContext, PluginSettings, WakaTimeHeartbeat } from "../types";
 import { Logger } from "../utils/logger";
@@ -17,6 +18,7 @@ type TrackerDependencies = {
   logger: Logger;
   heartbeatFactory: HeartbeatFactory;
   writeChangeDetector: WriteChangeDetector;
+  settingsValidator: SettingsValidator;
 };
 
 export class ActivityTracker {
@@ -29,12 +31,14 @@ export class ActivityTracker {
   private pollTimer: number | null = null;
   private writeTimer: number | null = null;
   private flushing = false;
+  private lastValidationMessage: string | null = null;
 
   constructor(private readonly deps: TrackerDependencies) {}
 
   initialize(): void {
     this.deps.queue.load();
     this.deps.ui.update({ queueSize: this.deps.queue.size });
+    this.syncSettingsValidation(false);
     this.installWriteListeners();
     this.installRouteListeners();
     this.installTimers();
@@ -45,18 +49,18 @@ export class ActivityTracker {
   }
 
   togglePanel(): void {
+    this.syncSettingsValidation(true, true);
     this.deps.ui.setVisible(!this.deps.ui.visible);
   }
 
   openSettings(): void {
+    this.syncSettingsValidation(true);
     logseq.showSettingsUI();
   }
 
   handleSettingsChanged(): void {
     this.installTimers();
-    this.deps.ui.update({
-      apiKeyConfigured: this.deps.getSettings().apiKey.trim().length > 0,
-    });
+    this.syncSettingsValidation(false);
     void this.flushQueue();
   }
 
@@ -114,12 +118,14 @@ export class ActivityTracker {
       return;
     }
 
-    const { apiKey, apiBaseUrl } = this.deps.getSettings();
-    if (!apiKey.trim()) {
-      this.deps.logger.debug("API key not configured; queue retained");
-      this.deps.ui.update({ lastError: force ? "API key is not configured" : null });
+    const settings = this.deps.getSettings();
+    const validationError = this.deps.settingsValidator.getErrorMessage(settings);
+    if (validationError) {
+      this.deps.logger.debug("Required settings are missing; queue retained");
+      this.syncSettingsValidation(force);
       return;
     }
+    const { apiKey, apiBaseUrl } = settings;
 
     this.flushing = true;
     this.deps.ui.update({ flushInProgress: true, lastError: null });
@@ -140,10 +146,13 @@ export class ActivityTracker {
       });
     } catch (error) {
       this.deps.logger.warn("Failed to flush heartbeats", error);
+      const message =
+        error instanceof Error ? error.message : "Failed to communicate with the WakaTime API";
       this.deps.ui.update({
         flushInProgress: false,
-        lastError: error instanceof Error ? error.message : "Failed to send heartbeats",
+        lastError: message,
       });
+      void logseq.UI.showMsg(`WakaTime error: ${message}`, "error");
     } finally {
       this.flushing = false;
       this.deps.ui.update({ flushInProgress: false, queueSize: this.deps.queue.size });
@@ -285,6 +294,26 @@ export class ActivityTracker {
     });
     this.enqueueHeartbeat(this.toHeartbeat(this.currentContext, true));
     void this.flushQueue();
+  }
+
+  private syncSettingsValidation(showAlert: boolean, forceAlert = false): void {
+    const validationError = this.deps.settingsValidator.getErrorMessage(this.deps.getSettings());
+    this.deps.ui.update({
+      apiKeyConfigured: !validationError,
+      lastError: validationError,
+    });
+
+    if (!validationError) {
+      this.lastValidationMessage = null;
+      return;
+    }
+
+    if (!showAlert || (!forceAlert && validationError === this.lastValidationMessage)) {
+      return;
+    }
+
+    this.lastValidationMessage = validationError;
+    void logseq.UI.showMsg(validationError, "warning");
   }
 
   private isEditableTarget(target: EventTarget | null): target is Element {
