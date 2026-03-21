@@ -1,6 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -88,5 +89,31 @@ describe("coverage badge generator", () => {
 
     expect(result).toEqual({ percentage: 88.8, badgePath });
     expect(log).toHaveBeenCalledWith(`Generated coverage badge at ${badgePath} (88.8%)`);
+  });
+
+  it("executes the module entrypoint when argv matches the script path", async () => {
+    const scriptPath = resolve(process.cwd(), "scripts", "generate-coverage-badge.mjs");
+    const summaryPath = resolve(process.cwd(), "coverage", "coverage-summary.json");
+    const originalArgv = [...process.argv];
+    mkdirSync(resolve(process.cwd(), "coverage"), { recursive: true });
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    writeFileSync(
+      summaryPath,
+      JSON.stringify({
+        total: {
+          lines: {
+            pct: 91.1,
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    process.argv[1] = scriptPath;
+    await import(`${pathToFileURL(scriptPath).href}?run=${Date.now()}`);
+    process.argv.splice(0, process.argv.length, ...originalArgv);
+
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("Generated coverage badge at"));
   });
 });

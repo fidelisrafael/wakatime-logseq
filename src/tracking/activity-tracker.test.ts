@@ -554,6 +554,24 @@ describe("ActivityTracker", () => {
     );
   });
 
+  it("does not track navigation again before the passive heartbeat window elapses", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+    const nowSpy = vi.spyOn(Date, "now");
+    nowSpy.mockReturnValue(100_000);
+
+    await tracker.syncInitialState();
+    queue.enqueue.mockClear();
+    nowSpy.mockReturnValue(101_000);
+
+    const trackerInternal = tracker as unknown as {
+      trackNavigation: (force?: boolean) => Promise<void>;
+    };
+    await trackerInternal.trackNavigation(false);
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
+    nowSpy.mockRestore();
+  });
+
   it("flushes queued heartbeats after settings change", async () => {
     const { tracker, client } = createTracker({ apiKey: "configured-key", queueSize: 1 });
 
@@ -584,6 +602,27 @@ describe("ActivityTracker", () => {
     );
   });
 
+  it("uses the generic API message when flush fails with a non-Error value", async () => {
+    const { tracker, client, ui } = createTracker({
+      apiKey: "configured-key",
+      queueSize: 1,
+    });
+
+    client.sendHeartbeats.mockRejectedValueOnce("network down");
+
+    tracker.flushNow();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(showMsg).toHaveBeenCalledWith(
+      "WakaTime error: Failed to communicate with the WakaTime API",
+      "error",
+    );
+    expect(ui.update).toHaveBeenCalledWith(
+      expect.objectContaining({ lastError: "Failed to communicate with the WakaTime API" }),
+    );
+  });
+
   it("tracks write activity from the DB hook when changes should be recorded", async () => {
     const { tracker, queue, heartbeatFactory, writeChangeDetector } = createTracker({
       apiKey: "configured-key",
@@ -600,6 +639,50 @@ describe("ActivityTracker", () => {
       expect.objectContaining({ entity: "Pages/Test Page" }),
       true,
     );
+  });
+
+  it("ignores DB changes that should not be tracked", async () => {
+    const { tracker, queue, writeChangeDetector } = createTracker({
+      apiKey: "configured-key",
+      shouldTrack: false,
+    });
+
+    tracker.initialize();
+    dbChangeHandler?.({ blocks: [], txData: [] });
+    await Promise.resolve();
+
+    expect(writeChangeDetector.shouldTrack).toHaveBeenCalled();
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("does not emit a write heartbeat before the throttle window elapses", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key", shouldTrack: true });
+    const nowSpy = vi.spyOn(Date, "now");
+    nowSpy.mockReturnValue(100_000);
+
+    tracker.initialize();
+    dbChangeHandler?.({ blocks: [], txData: [] });
+    await Promise.resolve();
+
+    queue.enqueue.mockClear();
+    nowSpy.mockReturnValue(120_000);
+    dbChangeHandler?.({ blocks: [], txData: [] });
+    await Promise.resolve();
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
+    nowSpy.mockRestore();
+  });
+
+  it("returns early from write activity tracking when disposed", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+    const trackerInternal = tracker as unknown as {
+      trackWriteActivity: () => Promise<void>;
+    };
+
+    tracker.dispose();
+    await trackerInternal.trackWriteActivity();
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
   });
 
   it("uses DOM fallback listeners when the DB hook is unavailable", async () => {
@@ -637,6 +720,53 @@ describe("ActivityTracker", () => {
     expect(queue.enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it("logs when the parent document is inaccessible during fallback listener setup", () => {
+    vi.stubGlobal("logseq", {
+      ...(globalThis.logseq as object),
+      DB: {},
+      App: {
+        onRouteChanged: vi.fn((callback: () => void) => {
+          routeChangeHandler = callback;
+          return routeUnsubscribe;
+        }),
+      },
+    });
+    vi.stubGlobal("parent", {
+      get document() {
+        throw new Error("blocked");
+      },
+      window: {
+        addEventListener: parentWindowEvents.addEventListener,
+        removeEventListener: parentWindowEvents.removeEventListener,
+      },
+    });
+
+    const { tracker, logger } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+
+    expect(logger.debug).toHaveBeenCalledWith("Parent document is not accessible");
+  });
+
+  it("supports DB hooks that do not return an unsubscribe callback", () => {
+    vi.stubGlobal("logseq", {
+      ...(globalThis.logseq as object),
+      DB: {
+        onChanged: vi.fn((callback: (event: DatabaseChangeEvent) => void) => {
+          dbChangeHandler = callback;
+          return undefined;
+        }),
+      },
+    });
+
+    const { tracker } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+    tracker.dispose();
+
+    expect(dbChangeHandler).toBeTypeOf("function");
+  });
+
   it("tracks write activity from fallback paste events", async () => {
     vi.stubGlobal("logseq", {
       ...(globalThis.logseq as object),
@@ -665,6 +795,35 @@ describe("ActivityTracker", () => {
     await Promise.resolve();
 
     expect(queue.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores fallback paste events for non-editable targets", async () => {
+    vi.stubGlobal("logseq", {
+      ...(globalThis.logseq as object),
+      DB: {},
+      App: {
+        onRouteChanged: vi.fn((callback: () => void) => {
+          routeChangeHandler = callback;
+          return routeUnsubscribe;
+        }),
+      },
+    });
+
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+
+    const pasteHandler = parentDocumentEvents.listeners.get("paste")?.[0];
+    pasteHandler?.({
+      target: {
+        nodeType: 1,
+        closest: () => null,
+        matches: () => false,
+      },
+    } as unknown as Event);
+    await Promise.resolve();
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
   });
 
   it("flushes when the document becomes hidden", async () => {
@@ -706,6 +865,29 @@ describe("ActivityTracker", () => {
     expect(queue.enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it("falls back to the local window when the parent window is unavailable", async () => {
+    vi.stubGlobal("parent", {
+      document: parentDocumentMock,
+    });
+
+    const { tracker, queue, client } = createTracker({ apiKey: "configured-key", queueSize: 1 });
+
+    tracker.initialize();
+    queue.enqueue.mockClear();
+    client.sendHeartbeats.mockClear();
+
+    const hashHandler = windowEvents.listeners.get("hashchange")?.[0];
+    hashHandler?.(new Event("hashchange"));
+    await Promise.resolve();
+
+    const beforeUnloadHandler = windowEvents.listeners.get("beforeunload")?.[0];
+    beforeUnloadHandler?.(new Event("beforeunload"));
+    await Promise.resolve();
+
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+    expect(client.sendHeartbeats).toHaveBeenCalledTimes(1);
+  });
+
   it("flushes when the host beforeunload handler fires", async () => {
     const { tracker, client } = createTracker({ apiKey: "configured-key", queueSize: 1 });
 
@@ -740,6 +922,18 @@ describe("ActivityTracker", () => {
       "visibilitychange",
       expect.any(Function),
     );
+  });
+
+  it("returns immediately when dispose is called twice", () => {
+    const { tracker } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+    tracker.dispose();
+    clearIntervalSpy.mockClear();
+
+    tracker.dispose();
+
+    expect(clearIntervalSpy).not.toHaveBeenCalled();
   });
 
   it("removes fallback editor listeners on dispose", () => {
@@ -795,6 +989,17 @@ describe("ActivityTracker", () => {
     expect(clearIntervalSpy).toHaveBeenCalledTimes(3);
   });
 
+  it("returns early when there is nothing to flush", async () => {
+    const { tracker, client } = createTracker({ apiKey: "configured-key", queueSize: 0 });
+    const trackerInternal = tracker as unknown as {
+      flushQueue: (force?: boolean) => Promise<void>;
+    };
+
+    await trackerInternal.flushQueue();
+
+    expect(client.sendHeartbeats).not.toHaveBeenCalled();
+  });
+
   it("surfaces queue overflow warnings to the user", async () => {
     const { tracker, logger, ui } = createTracker({
       apiKey: "configured-key",
@@ -814,6 +1019,25 @@ describe("ActivityTracker", () => {
     );
     expect(showMsg).toHaveBeenCalledWith(
       "Queue capacity reached; dropped 1 oldest heartbeat",
+      "warning",
+    );
+  });
+
+  it("surfaces plural queue overflow warnings to the user", async () => {
+    const { tracker, ui } = createTracker({
+      apiKey: "configured-key",
+      droppedCount: 2,
+    });
+
+    await tracker.syncInitialState();
+
+    expect(ui.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lastError: "Queue capacity reached; dropped 2 oldest heartbeats",
+      }),
+    );
+    expect(showMsg).toHaveBeenCalledWith(
+      "Queue capacity reached; dropped 2 oldest heartbeats",
       "warning",
     );
   });

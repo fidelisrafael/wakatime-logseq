@@ -73,6 +73,32 @@ describe("PageContextResolver", () => {
     });
   });
 
+  it("falls back to the default page name when the page object has no names", async () => {
+    vi.stubGlobal("logseq", {
+      Editor: {
+        getCurrentPage: vi.fn().mockResolvedValue({
+          originalName: undefined,
+          "original-name": undefined,
+          name: undefined,
+          file: { path: "pages/Untitled.md" },
+        }),
+      },
+      App: {
+        getCurrentGraph: vi.fn().mockResolvedValue({ name: "My Graph" }),
+      },
+    });
+
+    const resolver = new PageContextResolver(() => "");
+
+    await expect(resolver.resolve()).resolves.toEqual({
+      entity: "Pages/Untitled",
+      type: "file",
+      pageName: "Logseq",
+      project: "My Graph",
+      language: "Markdown",
+    });
+  });
+
   it("resolves journal files and prefers the configured project name", async () => {
     vi.stubGlobal("logseq", {
       Editor: {
