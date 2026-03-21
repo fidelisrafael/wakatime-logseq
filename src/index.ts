@@ -12,8 +12,9 @@ import { WriteChangeDetector } from "./tracking/write-change-detector";
 import { PluginUI } from "./ui/plugin-ui";
 import { Logger } from "./utils/logger";
 
-function registerUi(tracker: ActivityTracker, ui: PluginUI): void {
+function registerUi(tracker: ActivityTracker, ui: PluginUI, logger: Logger): void {
   ui.init();
+  logger.debug("Registering toolbar UI item");
 
   logseq.provideStyle(`
     .wakatime-logseq-toolbar {
@@ -23,11 +24,17 @@ function registerUi(tracker: ActivityTracker, ui: PluginUI): void {
       color: var(--ls-primary-text-color);
       font-size: 18px;
       padding: 0 6px;
+      cursor: pointer;
+      border: 0;
+      background: transparent;
     }
   `);
 
   logseq.provideModel({
     toggleWakaTimePanel() {
+      logger.debug("Toolbar icon clicked", {
+        mainUIVisible: logseq.isMainUIVisible,
+      });
       tracker.togglePanel();
     },
   });
@@ -35,15 +42,14 @@ function registerUi(tracker: ActivityTracker, ui: PluginUI): void {
   logseq.App.registerUIItem("toolbar", {
     key: "wakatime-logseq-toolbar",
     template:
-      '<a class="button wakatime-logseq-toolbar" data-on-click="toggleWakaTimePanel" title="WakaTime status">W</a>',
+      '<button type="button" class="button wakatime-logseq-toolbar" data-on-click="toggleWakaTimePanel" title="WakaTime status" aria-label="WakaTime status">W</button>',
   });
-
 }
 
 async function main(): Promise<void> {
   const logger = new Logger(getSettings);
   const queue = new HeartbeatQueue(STORAGE_KEY, logger);
-  const ui = new PluginUI(getSettings);
+  const ui = new PluginUI(getSettings, logger);
   const resolver = new PageContextResolver(() => getSettings().projectName);
   const client = new WakaTimeClient();
   const heartbeatFactory = new HeartbeatFactory();
@@ -72,7 +78,7 @@ async function main(): Promise<void> {
   registerSettings(() => {
     tracker.handleSettingsChanged();
   });
-  registerUi(tracker, ui);
+  registerUi(tracker, ui, logger);
   tracker.initialize();
   await tracker.syncInitialState();
 

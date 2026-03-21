@@ -49,6 +49,10 @@ export class ActivityTracker {
   }
 
   togglePanel(): void {
+    this.deps.logger.debug("Tracker togglePanel", {
+      currentPanelVisible: this.deps.ui.visible,
+      mainUIVisible: logseq.isMainUIVisible,
+    });
     this.syncSettingsValidation(true, true);
     this.deps.ui.setVisible(!this.deps.ui.visible);
   }

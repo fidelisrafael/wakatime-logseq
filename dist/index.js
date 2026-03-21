@@ -2856,6 +2856,10 @@
       await this.trackNavigation(true);
     }
     togglePanel() {
+      this.deps.logger.debug("Tracker togglePanel", {
+        currentPanelVisible: this.deps.ui.visible,
+        mainUIVisible: logseq.isMainUIVisible
+      });
       this.syncSettingsValidation(true, true);
       this.deps.ui.setVisible(!this.deps.ui.visible);
     }
@@ -3275,8 +3279,9 @@
     visible: false
   };
   var PluginUI = class {
-    constructor(getSettings2) {
+    constructor(getSettings2, logger) {
       this.getSettings = getSettings2;
+      this.logger = logger;
       this.appContainer = null;
       this.state = INITIAL_UI_STATE;
       this.handlers = {
@@ -3288,6 +3293,7 @@
       this.handlers = handlers;
     }
     init() {
+      this.logger.debug("Plugin UI init");
       this.render();
       this.attachEvents();
     }
@@ -3297,6 +3303,7 @@
         ...patch,
         apiKeyConfigured: this.getSettings().apiKey.trim().length > 0
       };
+      this.logger.debug("Plugin UI state updated", this.state);
       this.render();
     }
     get visible() {
@@ -3305,8 +3312,13 @@
     render() {
       this.appContainer ?? (this.appContainer = document.getElementById("app"));
       if (!this.appContainer) {
+        this.logger.error("Plugin UI container not found during render");
         return;
       }
+      this.logger.debug("Plugin UI render", {
+        visible: this.state.visible,
+        hasContainer: Boolean(this.appContainer)
+      });
       this.appContainer.classList.toggle("visible", this.state.visible);
       this.appContainer.innerHTML = `
       <div class="header">
@@ -3354,12 +3366,21 @@
     }
     attachEvents() {
       this.appContainer ?? (this.appContainer = document.getElementById("app"));
+      if (!this.appContainer) {
+        this.logger.debug("Plugin UI container not found during event binding");
+        return;
+      }
       this.appContainer?.addEventListener("click", (event) => {
         const target = event.target;
         if (!(target instanceof HTMLElement)) {
           return;
         }
         const action = target.dataset.action;
+        this.logger.debug("Plugin UI action clicked", {
+          action,
+          visible: this.state.visible,
+          mainUIVisible: logseq.isMainUIVisible
+        });
         if (action === "flush") {
           this.handlers.onFlush();
           return;
@@ -3369,17 +3390,32 @@
           return;
         }
         if (action === "toggle") {
-          this.setVisible(false);
+          this.setVisible(!this.visible);
         }
       });
     }
     setVisible(visible) {
+      this.logger.debug("Plugin UI setVisible start", {
+        requestedVisible: visible,
+        currentVisible: this.state.visible,
+        mainUIVisible: logseq.isMainUIVisible
+      });
       this.update({ visible });
-      logseq.showMainUI({ autoFocus: visible });
-      logseq.setMainUIInlineStyle({
-        zIndex: 11,
-        right: "1rem",
-        top: "4.25rem"
+      if (visible) {
+        logseq.setMainUIInlineStyle({
+          zIndex: 11,
+          right: "1rem",
+          top: "4.25rem"
+        });
+        logseq.showMainUI({ autoFocus: true });
+        this.logger.debug("Plugin UI showMainUI called", {
+          mainUIVisible: logseq.isMainUIVisible
+        });
+        return;
+      }
+      logseq.hideMainUI({ restoreEditingCursor: true });
+      this.logger.debug("Plugin UI hideMainUI called", {
+        mainUIVisible: logseq.isMainUIVisible
       });
     }
   };
@@ -3416,8 +3452,9 @@
   };
 
   // src/index.ts
-  function registerUi(tracker, ui) {
+  function registerUi(tracker, ui, logger) {
     ui.init();
+    logger.debug("Registering toolbar UI item");
     logseq.provideStyle(`
     .wakatime-logseq-toolbar {
       display: inline-flex;
@@ -3426,22 +3463,28 @@
       color: var(--ls-primary-text-color);
       font-size: 18px;
       padding: 0 6px;
+      cursor: pointer;
+      border: 0;
+      background: transparent;
     }
   `);
     logseq.provideModel({
       toggleWakaTimePanel() {
+        logger.debug("Toolbar icon clicked", {
+          mainUIVisible: logseq.isMainUIVisible
+        });
         tracker.togglePanel();
       }
     });
     logseq.App.registerUIItem("toolbar", {
       key: "wakatime-logseq-toolbar",
-      template: '<a class="button wakatime-logseq-toolbar" data-on-click="toggleWakaTimePanel" title="WakaTime status">W</a>'
+      template: '<button type="button" class="button wakatime-logseq-toolbar" data-on-click="toggleWakaTimePanel" title="WakaTime status" aria-label="WakaTime status">W</button>'
     });
   }
   async function main() {
     const logger = new Logger(getSettings);
     const queue = new HeartbeatQueue(STORAGE_KEY, logger);
-    const ui = new PluginUI(getSettings);
+    const ui = new PluginUI(getSettings, logger);
     const resolver = new PageContextResolver(() => getSettings().projectName);
     const client = new WakaTimeClient();
     const heartbeatFactory = new HeartbeatFactory();
@@ -3469,7 +3512,7 @@
     registerSettings(() => {
       tracker.handleSettingsChanged();
     });
-    registerUi(tracker, ui);
+    registerUi(tracker, ui, logger);
     tracker.initialize();
     await tracker.syncInitialState();
     console.log("[wakatime-logseq] plugin loaded");

@@ -1,5 +1,6 @@
 import type { PluginSettings, UiState } from "../types";
 import { escapeHtml, formatTimestamp } from "../utils/format";
+import { Logger } from "../utils/logger";
 
 const INITIAL_UI_STATE: UiState = {
   pageName: "Waiting for navigation",
@@ -26,13 +27,17 @@ export class PluginUI {
     onOpenSettings: () => undefined,
   };
 
-  constructor(private readonly getSettings: () => PluginSettings) {}
+  constructor(
+    private readonly getSettings: () => PluginSettings,
+    private readonly logger: Logger,
+  ) {}
 
   setHandlers(handlers: PluginUiHandlers): void {
     this.handlers = handlers;
   }
 
   init(): void {
+    this.logger.debug("Plugin UI init");
     this.render();
     this.attachEvents();
   }
@@ -44,6 +49,7 @@ export class PluginUI {
       apiKeyConfigured: this.getSettings().apiKey.trim().length > 0,
     };
 
+    this.logger.debug("Plugin UI state updated", this.state);
     this.render();
   }
 
@@ -53,10 +59,16 @@ export class PluginUI {
 
   private render(): void {
     this.appContainer ??= document.getElementById("app");
+
     if (!this.appContainer) {
+      this.logger.error("Plugin UI container not found during render");
       return;
     }
 
+    this.logger.debug("Plugin UI render", {
+      visible: this.state.visible,
+      hasContainer: Boolean(this.appContainer),
+    });
     this.appContainer.classList.toggle("visible", this.state.visible);
     this.appContainer.innerHTML = `
       <div class="header">
@@ -105,6 +117,11 @@ export class PluginUI {
 
   private attachEvents(): void {
     this.appContainer ??= document.getElementById("app");
+    if (!this.appContainer) {
+      this.logger.debug("Plugin UI container not found during event binding");
+      return;
+    }
+
     this.appContainer?.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) {
@@ -112,6 +129,11 @@ export class PluginUI {
       }
 
       const action = target.dataset.action;
+      this.logger.debug("Plugin UI action clicked", {
+        action,
+        visible: this.state.visible,
+        mainUIVisible: logseq.isMainUIVisible,
+      });
       if (action === "flush") {
         this.handlers.onFlush();
         return;
@@ -123,18 +145,37 @@ export class PluginUI {
       }
 
       if (action === "toggle") {
-        this.setVisible(false);
+        this.setVisible(!this.visible);
       }
     });
   }
 
   setVisible(visible: boolean): void {
+    this.logger.debug("Plugin UI setVisible start", {
+      requestedVisible: visible,
+      currentVisible: this.state.visible,
+      mainUIVisible: logseq.isMainUIVisible,
+    });
     this.update({ visible });
-    logseq.showMainUI({ autoFocus: visible });
-    logseq.setMainUIInlineStyle({
-      zIndex: 11,
-      right: "1rem",
-      top: "4.25rem",
+
+    if (visible) {
+      logseq.setMainUIInlineStyle({
+        zIndex: 11,
+        right: "1rem",
+        top: "4.25rem",
+      });
+      logseq.showMainUI({ autoFocus: true });
+
+      this.logger.debug("Plugin UI showMainUI called", {
+        mainUIVisible: logseq.isMainUIVisible,
+      });
+      return;
+    }
+
+    logseq.hideMainUI({ restoreEditingCursor: true });
+
+    this.logger.debug("Plugin UI hideMainUI called", {
+      mainUIVisible: logseq.isMainUIVisible,
     });
   }
 }
