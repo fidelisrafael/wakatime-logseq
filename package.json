@@ -1,0 +1,35 @@
+{
+  "name": "wakatime-logseq",
+  "version": "0.1.0",
+  "description": "Logseq plugin that sends navigation and editing heartbeats to WakaTime.",
+  "main": "dist/index.html",
+  "license": "MIT",
+  "type": "module",
+  "author": "OpenAI Codex",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fidzzz/wakatime-logseq"
+  },
+  "keywords": [
+    "logseq",
+    "plugin",
+    "wakatime",
+    "tracking",
+    "productivity"
+  ],
+  "logseq": {
+    "id": "wakatime-logseq",
+    "title": "WakaTime for Logseq",
+    "icon": "dist/icon.svg"
+  },
+  "scripts": {
+    "build": "npm run typecheck && node scripts/build.mjs && node scripts/prepare-dist.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@logseq/libs": "^0.0.17",
+    "esbuild": "^0.27.4",
+    "typescript": "^5.6.3"
+  }
+}

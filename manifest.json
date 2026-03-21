@@ -1,0 +1,8 @@
+{
+  "id": "wakatime-logseq",
+  "title": "WakaTime for Logseq",
+  "description": "Tracks page navigation and editing activity in Logseq and sends heartbeats to WakaTime.",
+  "author": "OpenAI Codex",
+  "main": "dist/index.html",
+  "icon": "dist/icon.svg"
+}
