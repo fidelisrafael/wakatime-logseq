@@ -1,8 +1,8 @@
 # WakaTime for Logseq
 
-[![CI](https://github.com/fidzzz/wakatime-logseq/actions/workflows/ci.yml/badge.svg)](https://github.com/fidzzz/wakatime-logseq/actions/workflows/ci.yml)
+[![CI](https://github.com/fidelisrafael/wakatime-logseq/actions/workflows/ci.yml/badge.svg)](https://github.com/fidelisrafael/wakatime-logseq/actions/workflows/ci.yml)
 [![Coverage](docs/badges/coverage.svg)](docs/badges/coverage.svg)
-[![License](https://img.shields.io/github/license/fidzzz/wakatime-logseq)](https://github.com/fidzzz/wakatime-logseq/blob/main/LICENSE)
+[![License](https://img.shields.io/github/license/fidelisrafael/wakatime-logseq)](https://github.com/fidelisrafael/wakatime-logseq/blob/main/LICENSE)
 
 WakaTime for Logseq is a plugin that sends WakaTime heartbeats while you browse and edit notes inside Logseq.
 
@@ -152,7 +152,7 @@ The project uses ESLint with:
 - `lint-staged`
 - `husky` pre-commit enforcement
 
-If you use VS Code, auto-fix on save is configured in [.vscode/settings.json](/home/fidzzz/Documents/logseq-plugins/wakatime-logseq/.vscode/settings.json#L1).
+If you use VS Code, auto-fix on save is configured in `.vscode/settings.json`.
 
 ## Testing
 
