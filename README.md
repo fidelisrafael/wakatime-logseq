@@ -1,7 +1,7 @@
 # WakaTime for Logseq
 
 [![CI](https://github.com/fidelisrafael/wakatime-logseq/actions/workflows/ci.yml/badge.svg)](https://github.com/fidelisrafael/wakatime-logseq/actions/workflows/ci.yml)
-[![Coverage](docs/badges/coverage.svg)](docs/badges/coverage.svg)
+[![Coverage](https://github.com/fidelisrafael/wakatime-logseq/actions/workflows/coverage.yml/badge.svg)](https://github.com/fidelisrafael/wakatime-logseq/actions/workflows/coverage.yml)
 [![License](https://img.shields.io/github/license/fidelisrafael/wakatime-logseq)](https://github.com/fidelisrafael/wakatime-logseq/blob/main/LICENSE)
 
 WakaTime for Logseq is a plugin that sends WakaTime heartbeats while you browse and edit notes inside Logseq.
