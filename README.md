@@ -7,12 +7,13 @@ It tracks:
 - note editing activity in blocks and pages
 - queued heartbeats when the WakaTime API is temporarily unavailable
 
-The goal is simple: make Logseq show up in WakaTime with entities and categories that are readable and useful.
+The goal is simple: make Logseq show up in WakaTime with entities and categories that are readable and useful. It helps you understand how much time you spend actively editing notes versus simply browsing your graph.
 
 ## Why use it
 
 - Track Logseq as part of your daily coding and writing activity in WakaTime
 - Distinguish passive browsing from real note editing
+- See how much time you spend editing notes versus navigating through Logseq
 - Use human-friendly entities such as `Pages/My Project Notes` and `Journals/2026_03_21`
 - Keep heartbeats in a local queue when the network or API is unavailable
 - Inspect plugin state from an in-app status panel
@@ -85,6 +86,8 @@ The plugin uses the native Logseq settings UI.
 
 - `browsing`: emitted when you navigate across pages or workspace views
 - `notes`: emitted when you edit blocks or pages
+
+This lets WakaTime reflect two different kinds of Logseq activity: time spent editing content and time spent navigating or exploring your knowledge graph.
 
 ### Entities
 
