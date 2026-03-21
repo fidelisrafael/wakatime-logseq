@@ -1,10 +1,12 @@
-import { PASSIVE_HEARTBEAT_SECONDS, PLUGIN_ID } from "../config/constants";
+import { PASSIVE_HEARTBEAT_SECONDS } from "../config/constants";
 import { WakaTimeClient } from "../http/wakatime-client";
+import { HeartbeatFactory } from "../services/heartbeat-factory";
 import { HeartbeatQueue } from "../storage/heartbeat-queue";
-import type { PageContext, PluginSettings, WakaTimeHeartbeat } from "../types";
+import type { DatabaseChangeEvent, PageContext, PluginSettings, WakaTimeHeartbeat } from "../types";
 import { Logger } from "../utils/logger";
 import { PluginUI } from "../ui/plugin-ui";
 import { PageContextResolver } from "./page-context-resolver";
+import { WriteChangeDetector } from "./write-change-detector";
 
 type TrackerDependencies = {
   getSettings: () => PluginSettings;
@@ -13,6 +15,8 @@ type TrackerDependencies = {
   client: WakaTimeClient;
   ui: PluginUI;
   logger: Logger;
+  heartbeatFactory: HeartbeatFactory;
+  writeChangeDetector: WriteChangeDetector;
 };
 
 export class ActivityTracker {
@@ -71,16 +75,7 @@ export class ActivityTracker {
   }
 
   private toHeartbeat(context: PageContext, isWrite: boolean): WakaTimeHeartbeat {
-    return {
-      entity: context.entity,
-      type: context.type,
-      time: Date.now() / 1000,
-      is_write: isWrite,
-      project: context.project,
-      language: context.language,
-      category: isWrite ? "notes" : "browsing",
-      plugin: PLUGIN_ID,
-    };
+    return this.deps.heartbeatFactory.create(context, isWrite);
   }
 
   private async trackNavigation(force = false): Promise<void> {
@@ -122,7 +117,7 @@ export class ActivityTracker {
     const { apiKey, apiBaseUrl } = this.deps.getSettings();
     if (!apiKey.trim()) {
       this.deps.logger.debug("API key not configured; queue retained");
-      this.deps.ui.update({ lastError: force ? "API Key nao configurada" : null });
+      this.deps.ui.update({ lastError: force ? "API key is not configured" : null });
       return;
     }
 
@@ -147,7 +142,7 @@ export class ActivityTracker {
       this.deps.logger.warn("Failed to flush heartbeats", error);
       this.deps.ui.update({
         flushInProgress: false,
-        lastError: error instanceof Error ? error.message : "Falha ao enviar heartbeats",
+        lastError: error instanceof Error ? error.message : "Failed to send heartbeats",
       });
     } finally {
       this.flushing = false;
@@ -157,18 +152,12 @@ export class ActivityTracker {
 
   private installWriteListeners(): void {
     const onChanged = (logseq.DB as unknown as {
-      onChanged?: (
-        callback: (event: {
-          blocks: Array<{ uuid?: string; page?: { id?: number } }>;
-          txData: Array<unknown>;
-          txMeta?: { outlinerOp?: string; [key: string]: unknown };
-        }) => void,
-      ) => void;
+      onChanged?: (callback: (event: DatabaseChangeEvent) => void) => void;
     }).onChanged;
 
     if (onChanged) {
       onChanged((event) => {
-        if (!this.isWriteDatabaseChange(event)) {
+        if (!this.deps.writeChangeDetector.shouldTrack(event)) {
           return;
         }
 
@@ -212,24 +201,6 @@ export class ActivityTracker {
         true,
       );
     }
-  }
-
-  private isWriteDatabaseChange(event: {
-    blocks: Array<{ uuid?: string; page?: { id?: number } }>;
-    txData: Array<unknown>;
-    txMeta?: { outlinerOp?: string; [key: string]: unknown };
-  }): boolean {
-    if (!Array.isArray(event.blocks) || event.blocks.length === 0) {
-      return false;
-    }
-
-    const op = String(event.txMeta?.outlinerOp ?? "").toLowerCase();
-    const ignoredOps = ["undo", "redo"];
-    if (ignoredOps.includes(op)) {
-      return false;
-    }
-
-    return true;
   }
 
   private installRouteListeners(): void {

@@ -43,7 +43,6 @@ export class PageContextResolver {
       pageName,
       project: await this.resolveProjectName(),
       language: this.inferLanguage(pageName, filePath ?? entity),
-      category: "browsing",
     };
   }
 

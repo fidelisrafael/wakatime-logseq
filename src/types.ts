@@ -17,7 +17,6 @@ export type PageContext = {
   pageName: string;
   project?: string;
   language?: string;
-  category: string;
 };
 
 export type LogseqPageLike = {
@@ -57,3 +56,9 @@ export type UiState = {
 };
 
 export type SettingsSchema = SettingSchemaDesc[];
+
+export type DatabaseChangeEvent = {
+  blocks: Array<{ uuid?: string; page?: { id?: number } }>;
+  txData: Array<unknown>;
+  txMeta?: { outlinerOp?: string; [key: string]: unknown };
+};

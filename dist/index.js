@@ -2663,42 +2663,42 @@
       type: "string",
       default: DEFAULT_SETTINGS.apiKey,
       title: "WakaTime API Key",
-      description: "Sua API key do WakaTime. Necess\xE1ria para envio dos heartbeats."
+      description: "Your WakaTime API key. Required to send heartbeats."
     },
     {
       key: "apiBaseUrl",
       type: "string",
       default: DEFAULT_SETTINGS.apiBaseUrl,
       title: "WakaTime API URL",
-      description: "Endpoint de heartbeats do WakaTime."
+      description: "WakaTime heartbeats endpoint."
     },
     {
       key: "projectName",
       type: "string",
       default: DEFAULT_SETTINGS.projectName,
-      title: "Nome do projeto",
-      description: "Opcional. Se vazio, o nome do grafo do Logseq ser\xE1 usado."
+      title: "Project Name",
+      description: "Optional. When empty, the current Logseq graph name is used."
     },
     {
       key: "heartbeatIntervalSeconds",
       type: "number",
       default: DEFAULT_SETTINGS.heartbeatIntervalSeconds,
-      title: "Intervalo de flush",
-      description: "Intervalo em segundos para enviar os heartbeats acumulados."
+      title: "Flush Interval",
+      description: "How often queued heartbeats are sent, in seconds."
     },
     {
       key: "writeThrottleSeconds",
       type: "number",
       default: DEFAULT_SETTINGS.writeThrottleSeconds,
-      title: "Throttle de escrita",
-      description: "Tempo m\xEDnimo em segundos entre heartbeats de edi\xE7\xE3o na mesma p\xE1gina."
+      title: "Write Heartbeat Interval",
+      description: "Minimum number of seconds between write heartbeats on the same page."
     },
     {
       key: "debug",
       type: "boolean",
       default: DEFAULT_SETTINGS.debug,
-      title: "Debug",
-      description: "Escreve logs no console do plugin."
+      title: "Debug Logging",
+      description: "Write diagnostic logs to the plugin console."
     }
   ];
 
@@ -2716,6 +2716,22 @@
       if (!response.ok) {
         throw new Error(`WakaTime returned ${response.status}`);
       }
+    }
+  };
+
+  // src/services/heartbeat-factory.ts
+  var HeartbeatFactory = class {
+    create(context, isWrite) {
+      return {
+        entity: context.entity,
+        type: context.type,
+        time: Date.now() / 1e3,
+        is_write: isWrite,
+        project: context.project,
+        language: context.language,
+        category: isWrite ? "notes" : "browsing",
+        plugin: PLUGIN_ID
+      };
     }
   };
 
@@ -2842,16 +2858,7 @@
       this.deps.logger.debug("Heartbeat queued", heartbeat);
     }
     toHeartbeat(context, isWrite) {
-      return {
-        entity: context.entity,
-        type: context.type,
-        time: Date.now() / 1e3,
-        is_write: isWrite,
-        project: context.project,
-        language: context.language,
-        category: isWrite ? "notes" : "browsing",
-        plugin: PLUGIN_ID
-      };
+      return this.deps.heartbeatFactory.create(context, isWrite);
     }
     async trackNavigation(force = false) {
       this.currentContext = await this.deps.resolver.resolve();
@@ -2886,7 +2893,7 @@
       const { apiKey, apiBaseUrl } = this.deps.getSettings();
       if (!apiKey.trim()) {
         this.deps.logger.debug("API key not configured; queue retained");
-        this.deps.ui.update({ lastError: force ? "API Key nao configurada" : null });
+        this.deps.ui.update({ lastError: force ? "API key is not configured" : null });
         return;
       }
       this.flushing = true;
@@ -2909,7 +2916,7 @@
         this.deps.logger.warn("Failed to flush heartbeats", error);
         this.deps.ui.update({
           flushInProgress: false,
-          lastError: error instanceof Error ? error.message : "Falha ao enviar heartbeats"
+          lastError: error instanceof Error ? error.message : "Failed to send heartbeats"
         });
       } finally {
         this.flushing = false;
@@ -2920,7 +2927,7 @@
       const onChanged = logseq.DB.onChanged;
       if (onChanged) {
         onChanged((event) => {
-          if (!this.isWriteDatabaseChange(event)) {
+          if (!this.deps.writeChangeDetector.shouldTrack(event)) {
             return;
           }
           void this.trackWriteActivity();
@@ -2958,17 +2965,6 @@
           true
         );
       }
-    }
-    isWriteDatabaseChange(event) {
-      if (!Array.isArray(event.blocks) || event.blocks.length === 0) {
-        return false;
-      }
-      const op = String(event.txMeta?.outlinerOp ?? "").toLowerCase();
-      const ignoredOps = ["undo", "redo"];
-      if (ignoredOps.includes(op)) {
-        return false;
-      }
-      return true;
     }
     installRouteListeners() {
       try {
@@ -3066,7 +3062,7 @@
   }
   function formatTimestamp(timestamp) {
     if (!timestamp) {
-      return "Ainda nao";
+      return "Not yet";
     }
     return new Date(timestamp).toLocaleString();
   }
@@ -3112,8 +3108,7 @@
         type,
         pageName,
         project: await this.resolveProjectName(),
-        language: this.inferLanguage(pageName, filePath ?? entity),
-        category: "browsing"
+        language: this.inferLanguage(pageName, filePath ?? entity)
       };
     }
     async resolveProjectName() {
@@ -3208,10 +3203,26 @@
     }
   };
 
+  // src/tracking/write-change-detector.ts
+  var _WriteChangeDetector = class _WriteChangeDetector {
+    shouldTrack(event) {
+      if (!Array.isArray(event.blocks) || event.blocks.length === 0) {
+        return false;
+      }
+      const operation = String(event.txMeta?.outlinerOp ?? "").toLowerCase();
+      if (_WriteChangeDetector.ignoredOperations.has(operation)) {
+        return false;
+      }
+      return true;
+    }
+  };
+  _WriteChangeDetector.ignoredOperations = /* @__PURE__ */ new Set(["undo", "redo"]);
+  var WriteChangeDetector = _WriteChangeDetector;
+
   // src/ui/plugin-ui.ts
   var INITIAL_UI_STATE = {
-    pageName: "Aguardando navegacao",
-    entity: "logseq://workspace",
+    pageName: "Waiting for navigation",
+    entity: "Workspace/Logseq",
     queueSize: 0,
     apiKeyConfigured: false,
     lastHeartbeatAt: null,
@@ -3221,11 +3232,17 @@
     visible: false
   };
   var PluginUI = class {
-    constructor(getSettings2, handlers) {
+    constructor(getSettings2) {
       this.getSettings = getSettings2;
-      this.handlers = handlers;
       this.appContainer = null;
       this.state = INITIAL_UI_STATE;
+      this.handlers = {
+        onFlush: () => void 0,
+        onOpenSettings: () => void 0
+      };
+    }
+    setHandlers(handlers) {
+      this.handlers = handlers;
     }
     init() {
       this.render();
@@ -3252,44 +3269,44 @@
       <div class="header">
         <div>
           <h1 class="title">WakaTime</h1>
-          <p class="subtitle">Status do rastreamento no Logseq</p>
+          <p class="subtitle">Tracking status for this Logseq graph</p>
         </div>
-        <span class="badge">${this.state.apiKeyConfigured ? "API OK" : "Sem API Key"}</span>
+        <span class="badge">${this.state.apiKeyConfigured ? "API OK" : "Missing API Key"}</span>
       </div>
       <div class="grid">
         <section class="card">
-          <p class="label">Pagina atual</p>
+          <p class="label">Current Page</p>
           <p class="value">${escapeHtml(this.state.pageName)}</p>
         </section>
         <section class="card">
-          <p class="label">Entidade WakaTime</p>
+          <p class="label">WakaTime Entity</p>
           <p class="value mono">${escapeHtml(this.state.entity)}</p>
         </section>
         <section class="card">
-          <p class="label">Fila pendente</p>
+          <p class="label">Pending Queue</p>
           <p class="value">${this.state.queueSize} heartbeats</p>
         </section>
         <section class="card">
-          <p class="label">Ultimo heartbeat</p>
+          <p class="label">Last Heartbeat</p>
           <p class="value">${escapeHtml(formatTimestamp(this.state.lastHeartbeatAt))}</p>
         </section>
         <section class="card">
-          <p class="label">Ultimo envio</p>
+          <p class="label">Last Flush</p>
           <p class="value">${escapeHtml(formatTimestamp(this.state.lastFlushAt))}</p>
         </section>
         <section class="card">
-          <p class="label">Status do envio</p>
+          <p class="label">Delivery Status</p>
           <p class="value ${this.state.lastError ? "error" : ""}">
-            ${escapeHtml(this.state.lastError ?? (this.state.flushInProgress ? "Enviando..." : "Operacional"))}
+            ${escapeHtml(this.state.lastError ?? (this.state.flushInProgress ? "Sending..." : "Operational"))}
           </p>
         </section>
       </div>
       <div class="actions">
-        <button class="primary" data-action="flush">${this.state.flushInProgress ? "Enviando..." : "Enviar agora"}</button>
-        <button class="secondary" data-action="settings">Configuracoes</button>
-        <button class="secondary" data-action="toggle">${this.state.visible ? "Fechar" : "Ocultar"}</button>
+        <button class="primary" data-action="flush">${this.state.flushInProgress ? "Sending..." : "Flush Now"}</button>
+        <button class="secondary" data-action="settings">Settings</button>
+        <button class="secondary" data-action="toggle">${this.state.visible ? "Close" : "Hide"}</button>
       </div>
-      <p class="footer">Configure a API Key nas configuracoes do plugin para ativar o envio ao WakaTime.</p>
+      <p class="footer">Configure your API key in plugin settings to enable WakaTime delivery.</p>
     `;
     }
     attachEvents() {
@@ -3388,23 +3405,28 @@
   async function main() {
     const logger = new Logger(getSettings);
     const queue = new HeartbeatQueue(STORAGE_KEY, logger);
-    const ui = new PluginUI(getSettings, {
-      onFlush: () => {
-        tracker.flushNow();
-      },
-      onOpenSettings: () => {
-        tracker.openSettings();
-      }
-    });
+    const ui = new PluginUI(getSettings);
     const resolver = new PageContextResolver(() => getSettings().projectName);
     const client = new WakaTimeClient();
+    const heartbeatFactory = new HeartbeatFactory();
+    const writeChangeDetector = new WriteChangeDetector();
     const tracker = new ActivityTracker({
       getSettings,
       queue,
       resolver,
       client,
       ui,
-      logger
+      logger,
+      heartbeatFactory,
+      writeChangeDetector
+    });
+    ui.setHandlers({
+      onFlush: () => {
+        tracker.flushNow();
+      },
+      onOpenSettings: () => {
+        tracker.openSettings();
+      }
     });
     registerSettings(() => {
       tracker.handleSettingsChanged();

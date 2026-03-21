@@ -1,19 +1,19 @@
 # WakaTime for Logseq
 
-Plugin do Logseq que envia heartbeats para o WakaTime com base em:
+Logseq plugin that sends WakaTime heartbeats based on:
 
-- navegação entre páginas
-- atividade de edição em blocos e páginas
+- page navigation
+- editing activity in blocks and pages
 
-## Configuração
+## Setup
 
-1. Instale dependências com `npm install`
-2. Gere o build com `npm run build`
-3. No Logseq, carregue este diretório como plugin local
-4. Abra as configurações do plugin e informe sua `WakaTime API Key`
+1. Install dependencies with `npm install`
+2. Build the plugin with `npm run build`
+3. In Logseq, load this directory as a local plugin
+4. Open the plugin settings and enter your `WakaTime API Key`
 
-## Observações
+## Notes
 
-- O plugin tenta detectar a página atual via API do Logseq e faz fallback para a rota do app
-- Heartbeats de escrita são enviados com throttling para evitar spam
-- Se a API estiver indisponível, os heartbeats ficam em fila local e serão reenviados depois
+- The plugin resolves the current page through the Logseq API and falls back to route parsing when needed
+- Write heartbeats are throttled to avoid noisy traffic
+- If the WakaTime API is unavailable, heartbeats remain queued locally and are retried later

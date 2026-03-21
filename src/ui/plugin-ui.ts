@@ -2,8 +2,8 @@ import type { PluginSettings, UiState } from "../types";
 import { escapeHtml, formatTimestamp } from "../utils/format";
 
 const INITIAL_UI_STATE: UiState = {
-  pageName: "Aguardando navegacao",
-  entity: "logseq://workspace",
+  pageName: "Waiting for navigation",
+  entity: "Workspace/Logseq",
   queueSize: 0,
   apiKeyConfigured: false,
   lastHeartbeatAt: null,
@@ -21,11 +21,16 @@ type PluginUiHandlers = {
 export class PluginUI {
   private appContainer: HTMLElement | null = null;
   private state: UiState = INITIAL_UI_STATE;
+  private handlers: PluginUiHandlers = {
+    onFlush: () => undefined,
+    onOpenSettings: () => undefined,
+  };
 
-  constructor(
-    private readonly getSettings: () => PluginSettings,
-    private readonly handlers: PluginUiHandlers,
-  ) {}
+  constructor(private readonly getSettings: () => PluginSettings) {}
+
+  setHandlers(handlers: PluginUiHandlers): void {
+    this.handlers = handlers;
+  }
 
   init(): void {
     this.render();
@@ -57,44 +62,44 @@ export class PluginUI {
       <div class="header">
         <div>
           <h1 class="title">WakaTime</h1>
-          <p class="subtitle">Status do rastreamento no Logseq</p>
+          <p class="subtitle">Tracking status for this Logseq graph</p>
         </div>
-        <span class="badge">${this.state.apiKeyConfigured ? "API OK" : "Sem API Key"}</span>
+        <span class="badge">${this.state.apiKeyConfigured ? "API OK" : "Missing API Key"}</span>
       </div>
       <div class="grid">
         <section class="card">
-          <p class="label">Pagina atual</p>
+          <p class="label">Current Page</p>
           <p class="value">${escapeHtml(this.state.pageName)}</p>
         </section>
         <section class="card">
-          <p class="label">Entidade WakaTime</p>
+          <p class="label">WakaTime Entity</p>
           <p class="value mono">${escapeHtml(this.state.entity)}</p>
         </section>
         <section class="card">
-          <p class="label">Fila pendente</p>
+          <p class="label">Pending Queue</p>
           <p class="value">${this.state.queueSize} heartbeats</p>
         </section>
         <section class="card">
-          <p class="label">Ultimo heartbeat</p>
+          <p class="label">Last Heartbeat</p>
           <p class="value">${escapeHtml(formatTimestamp(this.state.lastHeartbeatAt))}</p>
         </section>
         <section class="card">
-          <p class="label">Ultimo envio</p>
+          <p class="label">Last Flush</p>
           <p class="value">${escapeHtml(formatTimestamp(this.state.lastFlushAt))}</p>
         </section>
         <section class="card">
-          <p class="label">Status do envio</p>
+          <p class="label">Delivery Status</p>
           <p class="value ${this.state.lastError ? "error" : ""}">
-            ${escapeHtml(this.state.lastError ?? (this.state.flushInProgress ? "Enviando..." : "Operacional"))}
+            ${escapeHtml(this.state.lastError ?? (this.state.flushInProgress ? "Sending..." : "Operational"))}
           </p>
         </section>
       </div>
       <div class="actions">
-        <button class="primary" data-action="flush">${this.state.flushInProgress ? "Enviando..." : "Enviar agora"}</button>
-        <button class="secondary" data-action="settings">Configuracoes</button>
-        <button class="secondary" data-action="toggle">${this.state.visible ? "Fechar" : "Ocultar"}</button>
+        <button class="primary" data-action="flush">${this.state.flushInProgress ? "Sending..." : "Flush Now"}</button>
+        <button class="secondary" data-action="settings">Settings</button>
+        <button class="secondary" data-action="toggle">${this.state.visible ? "Close" : "Hide"}</button>
       </div>
-      <p class="footer">Configure a API Key nas configuracoes do plugin para ativar o envio ao WakaTime.</p>
+      <p class="footer">Configure your API key in plugin settings to enable WakaTime delivery.</p>
     `;
   }
 

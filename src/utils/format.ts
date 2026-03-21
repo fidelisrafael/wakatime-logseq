@@ -9,7 +9,7 @@ export function escapeHtml(value: string): string {
 
 export function formatTimestamp(timestamp: number | null): string {
   if (!timestamp) {
-    return "Ainda nao";
+    return "Not yet";
   }
 
   return new Date(timestamp).toLocaleString();
