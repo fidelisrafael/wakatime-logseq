@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { WAKATIME_BULK_HEARTBEATS_PATH } from "../config/constants";
+import {
+  WAKATIME_BULK_HEARTBEATS_PATH,
+  WAKATIME_REQUEST_TIMEOUT_MS,
+} from "../config/constants";
 import type { WakaTimeHeartbeat } from "../types";
 import { WakaTimeClient } from "./wakatime-client";
 
@@ -26,6 +29,7 @@ describe("WakaTimeClient", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -49,6 +53,7 @@ describe("WakaTimeClient", () => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(heartbeats),
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -63,7 +68,10 @@ describe("WakaTimeClient", () => {
 
     await client.sendHeartbeats(`${apiBaseHost}/`, apiKey, heartbeats);
 
-    expect(fetchMock).toHaveBeenCalledWith(`${apiBaseHost}${WAKATIME_BULK_HEARTBEATS_PATH}`, expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${apiBaseHost}${WAKATIME_BULK_HEARTBEATS_PATH}`,
+      expect.any(Object),
+    );
   });
 
   it("supports self-hosted WakaTime instances while keeping the bulk endpoint fixed", async () => {
@@ -81,6 +89,35 @@ describe("WakaTimeClient", () => {
       `https://wakapi.example.com${WAKATIME_BULK_HEARTBEATS_PATH}`,
       expect.any(Object),
     );
+  });
+
+  it("times out requests that never resolve", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation((_url, init) => {
+      return new Promise((_, reject) => {
+        const signal = init?.signal as AbortSignal;
+        signal.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+
+    const client = new WakaTimeClient(50);
+    const request = expect(
+      client.sendHeartbeats(apiBaseHost, apiKey, heartbeats),
+    ).rejects.toThrow("WakaTime request timed out after 50ms");
+
+    await vi.advanceTimersByTimeAsync(50);
+
+    await request;
+  });
+
+  it("uses the default request timeout constant", async () => {
+    const client = new WakaTimeClient();
+
+    expect(client).toBeDefined();
+    expect(WAKATIME_REQUEST_TIMEOUT_MS).toBe(15000);
   });
 
   it("throws a readable error when WakaTime returns a non-success status", async () => {

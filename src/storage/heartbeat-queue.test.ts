@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PluginSettings, WakaTimeHeartbeat } from "../types";
-import { HeartbeatQueue } from "./heartbeat-queue";
 import { Logger } from "../utils/logger";
+import { HeartbeatQueue } from "./heartbeat-queue";
 
 const SETTINGS: PluginSettings = {
   apiKey: "",
   apiBaseHost: "",
   projectName: "",
   heartbeatIntervalSeconds: 30,
-  writeThrottleSeconds: 120,
+  writeThrottleSeconds: 60,
   debug: false,
 };
 
@@ -50,6 +50,24 @@ describe("HeartbeatQueue", () => {
     expect(queue.size).toBe(1);
   });
 
+  it("trims oversized persisted queues and warns about discarded heartbeats", () => {
+    const warnSpy = vi.spyOn(logger, "warn");
+    const persisted = Array.from({ length: 205 }, (_, index) => ({
+      entity: `Pages/${index}`,
+      type: "file" as const,
+      time: index,
+    }));
+    getItem.mockReturnValue(JSON.stringify(persisted));
+
+    const queue = new HeartbeatQueue(storageKey, logger);
+
+    expect(queue.load()).toHaveLength(200);
+    expect(queue.getItems()[0]?.entity).toBe("Pages/5");
+    expect(warnSpy).toHaveBeenCalledWith(
+      "Loaded 5 excess heartbeats from storage and discarded the oldest entries",
+    );
+  });
+
   it("returns an empty queue and warns when persisted data is invalid", () => {
     const warnSpy = vi.spyOn(logger, "warn");
     getItem.mockReturnValue("{invalid json");
@@ -76,8 +94,8 @@ describe("HeartbeatQueue", () => {
       is_write: false,
     };
 
-    queue.enqueue(first);
-    queue.enqueue(second);
+    expect(queue.enqueue(first)).toBe(0);
+    expect(queue.enqueue(second)).toBe(0);
 
     expect(queue.getItems()).toEqual([first, second]);
     expect(queue.getBatch(1)).toEqual([first]);
@@ -88,11 +106,13 @@ describe("HeartbeatQueue", () => {
     expect(setItem).toHaveBeenLastCalledWith(storageKey, JSON.stringify([second]));
   });
 
-  it("keeps only the most recent 200 heartbeats", () => {
+  it("keeps only the most recent 200 heartbeats and reports drops", () => {
     const queue = new HeartbeatQueue(storageKey, logger);
+    const warnSpy = vi.spyOn(logger, "warn");
+    let droppedCount = 0;
 
     for (let index = 0; index < 205; index += 1) {
-      queue.enqueue({
+      droppedCount = queue.enqueue({
         entity: `Pages/${index}`,
         type: "file",
         time: index,
@@ -100,8 +120,10 @@ describe("HeartbeatQueue", () => {
       });
     }
 
+    expect(droppedCount).toBe(1);
     expect(queue.size).toBe(200);
     expect(queue.getItems()[0]?.entity).toBe("Pages/5");
     expect(queue.getItems()[queue.getItems().length - 1]?.entity).toBe("Pages/204");
+    expect(warnSpy).toHaveBeenCalledWith("Queue capacity reached; dropped 1 oldest heartbeat");
   });
 });
