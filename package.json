@@ -25,14 +25,32 @@
   "scripts": {
     "build": "npm run typecheck && node scripts/build.mjs && node scripts/prepare-dist.mjs",
     "dev": "node scripts/build.mjs --watch",
+    "lint": "eslint .",
+    "prepare": "husky",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
+  "lint-staged": {
+    "src/**/*.ts": [
+      "eslint --fix"
+    ],
+    "scripts/**/*.mjs": [
+      "eslint --fix"
+    ]
+  },
   "devDependencies": {
+    "@eslint/js": "^9.39.4",
     "@logseq/libs": "^0.0.17",
+    "@vitest/coverage-v8": "^4.1.0",
     "esbuild": "^0.27.4",
+    "eslint": "^9.39.4",
+    "globals": "^17.4.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.4.0",
     "typescript": "^5.6.3",
+    "typescript-eslint": "^8.57.1",
     "vitest": "^4.1.0"
   }
 }
