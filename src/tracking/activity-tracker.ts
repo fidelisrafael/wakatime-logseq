@@ -31,7 +31,7 @@ export class ActivityTracker {
   initialize(): void {
     this.deps.queue.load();
     this.deps.ui.update({ queueSize: this.deps.queue.size });
-    this.installEditorListeners();
+    this.installWriteListeners();
     this.installRouteListeners();
     this.installTimers();
   }
@@ -155,7 +155,32 @@ export class ActivityTracker {
     }
   }
 
-  private installEditorListeners(): void {
+  private installWriteListeners(): void {
+    const onChanged = (logseq.DB as unknown as {
+      onChanged?: (
+        callback: (event: {
+          blocks: Array<{ uuid?: string; page?: { id?: number } }>;
+          txData: Array<unknown>;
+          txMeta?: { outlinerOp?: string; [key: string]: unknown };
+        }) => void,
+      ) => void;
+    }).onChanged;
+
+    if (onChanged) {
+      onChanged((event) => {
+        if (!this.isWriteDatabaseChange(event)) {
+          return;
+        }
+
+        void this.trackWriteActivity();
+      });
+      return;
+    }
+
+    this.installEditorFallbackListeners();
+  }
+
+  private installEditorFallbackListeners(): void {
     const docs: Document[] = [document];
 
     try {
@@ -187,6 +212,24 @@ export class ActivityTracker {
         true,
       );
     }
+  }
+
+  private isWriteDatabaseChange(event: {
+    blocks: Array<{ uuid?: string; page?: { id?: number } }>;
+    txData: Array<unknown>;
+    txMeta?: { outlinerOp?: string; [key: string]: unknown };
+  }): boolean {
+    if (!Array.isArray(event.blocks) || event.blocks.length === 0) {
+      return false;
+    }
+
+    const op = String(event.txMeta?.outlinerOp ?? "").toLowerCase();
+    const ignoredOps = ["undo", "redo"];
+    if (ignoredOps.includes(op)) {
+      return false;
+    }
+
+    return true;
   }
 
   private installRouteListeners(): void {

@@ -2809,7 +2809,7 @@
     initialize() {
       this.deps.queue.load();
       this.deps.ui.update({ queueSize: this.deps.queue.size });
-      this.installEditorListeners();
+      this.installWriteListeners();
       this.installRouteListeners();
       this.installTimers();
     }
@@ -2916,7 +2916,20 @@
         this.deps.ui.update({ flushInProgress: false, queueSize: this.deps.queue.size });
       }
     }
-    installEditorListeners() {
+    installWriteListeners() {
+      const onChanged = logseq.DB.onChanged;
+      if (onChanged) {
+        onChanged((event) => {
+          if (!this.isWriteDatabaseChange(event)) {
+            return;
+          }
+          void this.trackWriteActivity();
+        });
+        return;
+      }
+      this.installEditorFallbackListeners();
+    }
+    installEditorFallbackListeners() {
       const docs = [document];
       try {
         if (parent?.document && parent.document !== document) {
@@ -2945,6 +2958,17 @@
           true
         );
       }
+    }
+    isWriteDatabaseChange(event) {
+      if (!Array.isArray(event.blocks) || event.blocks.length === 0) {
+        return false;
+      }
+      const op = String(event.txMeta?.outlinerOp ?? "").toLowerCase();
+      const ignoredOps = ["undo", "redo"];
+      if (ignoredOps.includes(op)) {
+        return false;
+      }
+      return true;
     }
     installRouteListeners() {
       try {
