@@ -2856,7 +2856,7 @@
     initialize() {
       this.deps.queue.load();
       this.deps.ui.update({ queueSize: this.deps.queue.size });
-      this.syncSettingsValidation(false);
+      this.syncSettingsValidation(true);
       this.installWriteListeners();
       this.installRouteListeners();
       this.installTimers();

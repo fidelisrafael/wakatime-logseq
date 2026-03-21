@@ -38,7 +38,9 @@ export class ActivityTracker {
   initialize(): void {
     this.deps.queue.load();
     this.deps.ui.update({ queueSize: this.deps.queue.size });
-    this.syncSettingsValidation(false);
+    // Surface missing required settings as soon as the plugin starts so the
+    // user gets immediate feedback that setup is still incomplete.
+    this.syncSettingsValidation(true);
     // Prefer DB-level change hooks for real persisted edits; fall back to DOM
     // listeners only when the host API is unavailable.
     this.installWriteListeners();
