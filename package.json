@@ -27,8 +27,8 @@
     "dev": "node scripts/build.mjs --watch",
     "lint": "eslint .",
     "prepare": "husky",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage --coverage.reporter=text --coverage.reporter=html --coverage.reporter=json-summary && node scripts/generate-coverage-badge.mjs",
+    "test": "vitest run --reporter=default --reporter=json --outputFile=coverage/test-results.json && node scripts/generate-test-badge.mjs",
+    "test:coverage": "vitest run --coverage --coverage.reporter=text --coverage.reporter=html --coverage.reporter=json-summary --reporter=default --reporter=json --outputFile=coverage/test-results.json && node scripts/generate-coverage-badge.mjs && node scripts/generate-test-badge.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
