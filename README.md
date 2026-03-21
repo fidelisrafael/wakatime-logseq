@@ -1,5 +1,9 @@
 # WakaTime for Logseq
 
+[![CI](https://github.com/fidzzz/wakatime-logseq/actions/workflows/ci.yml/badge.svg)](https://github.com/fidzzz/wakatime-logseq/actions/workflows/ci.yml)
+[![Coverage](docs/badges/coverage.svg)](docs/badges/coverage.svg)
+[![License](https://img.shields.io/github/license/fidzzz/wakatime-logseq)](https://github.com/fidzzz/wakatime-logseq/blob/main/LICENSE)
+
 WakaTime for Logseq is a plugin that sends WakaTime heartbeats while you browse and edit notes inside Logseq.
 
 It tracks:
@@ -8,6 +12,8 @@ It tracks:
 - queued heartbeats when the WakaTime API is temporarily unavailable
 
 The goal is simple: make Logseq show up in WakaTime with entities and categories that are readable and useful. It helps you understand how much time you spend actively editing notes versus simply browsing your graph.
+
+![Wakatime categories](docs/screenshots/wakatime-categories.png)
 
 ## Why use it
 
@@ -159,6 +165,7 @@ Current test coverage includes:
 - page context resolution
 - logger and local storage helpers
 - startup validation behavior in the activity tracker
+- tracker cleanup, shutdown, route changes, write tracking, and flush failure handling
 
 Generate a coverage report with:
 
@@ -166,7 +173,7 @@ Generate a coverage report with:
 npm run test:coverage
 ```
 
-The HTML report is generated under `coverage/`.
+The HTML report is generated under `coverage/`. A local SVG badge is also written to `docs/badges/coverage.svg`, and the GitHub Actions coverage workflow uploads the report as a build artifact.
 
 ## Troubleshooting
 
