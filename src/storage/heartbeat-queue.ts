@@ -1,6 +1,6 @@
 import { safeLocalStorage } from "../utils/storage";
 import type { WakaTimeHeartbeat } from "../types";
-import { Logger } from "../utils/logger";
+import type { Logger } from "../utils/logger";
 
 export class HeartbeatQueue {
   private queue: WakaTimeHeartbeat[] = [];

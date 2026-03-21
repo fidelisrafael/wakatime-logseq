@@ -1,7 +1,8 @@
 import { ROOT_ELEMENT_ID } from "../config/constants";
 import type { PluginSettings, UiState } from "../types";
 import { escapeHtml, formatTimestamp } from "../utils/format";
-import { Logger } from "../utils/logger";
+import type { Logger } from "../utils/logger";
+
 const PANEL_WIDTH = 392;
 const PANEL_HEIGHT = 720;
 const PANEL_MIN_OFFSET = 24;

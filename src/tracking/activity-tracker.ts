@@ -1,13 +1,13 @@
 import { PASSIVE_HEARTBEAT_SECONDS } from "../config/constants";
-import { WakaTimeClient } from "../http/wakatime-client";
-import { HeartbeatFactory } from "../services/heartbeat-factory";
-import { SettingsValidator } from "../services/settings-validator";
-import { HeartbeatQueue } from "../storage/heartbeat-queue";
+import type { WakaTimeClient } from "../http/wakatime-client";
+import type { HeartbeatFactory } from "../services/heartbeat-factory";
+import type { SettingsValidator } from "../services/settings-validator";
+import type { HeartbeatQueue } from "../storage/heartbeat-queue";
 import type { DatabaseChangeEvent, PageContext, PluginSettings, WakaTimeHeartbeat } from "../types";
-import { Logger } from "../utils/logger";
-import { PluginUI } from "../ui/plugin-ui";
-import { PageContextResolver } from "./page-context-resolver";
-import { WriteChangeDetector } from "./write-change-detector";
+import type { Logger } from "../utils/logger";
+import type { PluginUI } from "../ui/plugin-ui";
+import type { PageContextResolver } from "./page-context-resolver";
+import type { WriteChangeDetector } from "./write-change-detector";
 
 type TrackerDependencies = {
   getSettings: () => PluginSettings;
