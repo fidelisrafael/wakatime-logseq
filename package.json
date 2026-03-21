@@ -25,11 +25,14 @@
   "scripts": {
     "build": "npm run typecheck && node scripts/build.mjs && node scripts/prepare-dist.mjs",
     "dev": "node scripts/build.mjs --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
     "@logseq/libs": "^0.0.17",
     "esbuild": "^0.27.4",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vitest": "^4.1.0"
   }
 }
