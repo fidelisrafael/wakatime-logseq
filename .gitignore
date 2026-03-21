@@ -1,0 +1,12 @@
+node_modules/
+
+# Test output
+coverage/
+
+# Local environment files
+.env
+.env.*
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
