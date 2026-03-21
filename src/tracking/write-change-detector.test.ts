@@ -45,4 +45,15 @@ describe("WriteChangeDetector", () => {
       }),
     ).toBe(false);
   });
+
+  it("normalizes missing operations to an empty string", () => {
+    const detector = new WriteChangeDetector();
+
+    expect(
+      detector.shouldTrack({
+        blocks: [{ uuid: "1" }],
+        txData: [],
+      }),
+    ).toBe(true);
+  });
 });

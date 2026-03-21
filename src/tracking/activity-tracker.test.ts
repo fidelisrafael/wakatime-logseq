@@ -264,6 +264,265 @@ describe("ActivityTracker", () => {
     expect(showSettingsUI).toHaveBeenCalledTimes(1);
   });
 
+
+  it("shows a warning and still opens settings when required settings are missing", () => {
+    const { tracker } = createTracker({ apiKey: "" });
+
+    tracker.openSettings();
+
+    expect(showMsg).toHaveBeenCalledWith(
+      "Missing required settings: WakaTime API Key",
+      "warning",
+    );
+    expect(showSettingsUI).toHaveBeenCalledTimes(1);
+  });
+
+  it("retains the queue when flush is blocked by missing settings", async () => {
+    const { tracker, client, queue, logger } = createTracker({ apiKey: "", queueSize: 1 });
+
+    tracker.flushNow();
+    await Promise.resolve();
+
+    expect(client.sendHeartbeats).not.toHaveBeenCalled();
+    expect(queue.removeBatch).not.toHaveBeenCalled();
+    expect(logger.debug).toHaveBeenCalledWith("Required settings are missing; queue retained");
+  });
+
+  it("does not emit duplicate validation warnings when settings stay invalid", async () => {
+    const { tracker } = createTracker({ apiKey: "", queueSize: 1 });
+
+    tracker.initialize();
+    showMsg.mockClear();
+
+    tracker.flushNow();
+    await Promise.resolve();
+
+    expect(showMsg).not.toHaveBeenCalled();
+  });
+
+  it("tracks navigation when the document becomes visible again", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+    queue.enqueue.mockClear();
+    documentMock.visibilityState = "visible";
+
+    const visibilityHandler = documentEvents.listeners.get("visibilitychange")?.[0];
+    visibilityHandler?.(new Event("visibilitychange"));
+    await Promise.resolve();
+
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs when route hooks are unavailable", () => {
+    vi.stubGlobal("logseq", {
+      ...(globalThis.logseq as object),
+      App: {
+        onRouteChanged: vi.fn(() => {
+          throw new Error("route unavailable");
+        }),
+      },
+    });
+    vi.stubGlobal("parent", {
+      document: parentDocumentMock,
+      get window() {
+        throw new Error("window unavailable");
+      },
+    });
+
+    const { tracker, logger } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+
+    expect(logger.debug).toHaveBeenCalledWith(
+      "Logseq route hook unavailable",
+      expect.any(Error),
+    );
+    expect(logger.debug).toHaveBeenCalledWith(
+      "Window route listeners unavailable",
+      expect.any(Error),
+    );
+  });
+
+  it("logs cleanup failures without crashing disposal", () => {
+    dbUnsubscribe = vi.fn(() => {
+      throw new Error("unsubscribe failed");
+    });
+
+    const { tracker, logger } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+    tracker.dispose();
+
+    expect(logger.debug).toHaveBeenCalledWith("Listener cleanup failed", expect.any(Error));
+  });
+
+  it("ignores fallback input events from non-node targets", async () => {
+    vi.stubGlobal("logseq", {
+      ...(globalThis.logseq as object),
+      DB: {},
+      App: {
+        onRouteChanged: vi.fn((callback: () => void) => {
+          routeChangeHandler = callback;
+          return routeUnsubscribe;
+        }),
+      },
+    });
+
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+
+    const inputHandler = parentDocumentEvents.listeners.get("input")?.[0];
+    inputHandler?.({ target: {} } as unknown as Event);
+    await Promise.resolve();
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("ignores fallback input events from targets without selector helpers", async () => {
+    vi.stubGlobal("logseq", {
+      ...(globalThis.logseq as object),
+      DB: {},
+      App: {
+        onRouteChanged: vi.fn((callback: () => void) => {
+          routeChangeHandler = callback;
+          return routeUnsubscribe;
+        }),
+      },
+    });
+
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+
+    const inputHandler = parentDocumentEvents.listeners.get("input")?.[0];
+    inputHandler?.({ target: { nodeType: 1 } } as unknown as Event);
+    await Promise.resolve();
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("ignores fallback input events from sidebar editors", async () => {
+    vi.stubGlobal("logseq", {
+      ...(globalThis.logseq as object),
+      DB: {},
+      App: {
+        onRouteChanged: vi.fn((callback: () => void) => {
+          routeChangeHandler = callback;
+          return routeUnsubscribe;
+        }),
+      },
+    });
+
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+
+    const inputHandler = parentDocumentEvents.listeners.get("input")?.[0];
+    inputHandler?.({
+      target: {
+        nodeType: 1,
+        closest: (selector: string) => (selector === ".sidebar-item-list" ? {} : null),
+        matches: () => false,
+      },
+    } as unknown as Event);
+    await Promise.resolve();
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("flushes on the periodic queue timer", async () => {
+    const { tracker, client } = createTracker({ apiKey: "configured-key", queueSize: 1 });
+
+    tracker.initialize();
+    client.sendHeartbeats.mockClear();
+
+    const flushTimer = setIntervalSpy.mock.calls[0]?.[0] as (() => void) | undefined;
+    flushTimer?.();
+    await Promise.resolve();
+
+    expect(client.sendHeartbeats).toHaveBeenCalledTimes(1);
+  });
+
+  it("polls navigation on the periodic safety timer", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+    queue.enqueue.mockClear();
+
+    const pollTimer = setIntervalSpy.mock.calls[1]?.[0] as (() => void) | undefined;
+    pollTimer?.();
+    await Promise.resolve();
+
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("emits periodic write heartbeats while editing continues", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key", shouldTrack: true });
+    const nowSpy = vi.spyOn(Date, "now");
+    nowSpy.mockReturnValue(100_000);
+
+    tracker.initialize();
+    dbChangeHandler?.({ blocks: [], txData: [] });
+    await Promise.resolve();
+
+    queue.enqueue.mockClear();
+    nowSpy.mockReturnValue(160_000);
+    const writeTimer = setIntervalSpy.mock.calls[2]?.[0] as (() => void) | undefined;
+
+    writeTimer?.();
+    await Promise.resolve();
+
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+    nowSpy.mockRestore();
+  });
+
+  it("returns early from continuous write tracking when recently inactive", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+    const nowSpy = vi.spyOn(Date, "now");
+
+    tracker.initialize();
+    nowSpy.mockReturnValue(500_000);
+
+    const trackerInternal = tracker as unknown as {
+      trackContinuousWriteActivity: () => Promise<void>;
+      lastWriteActivityAt: number;
+      lastWriteHeartbeatAt: number;
+    };
+    trackerInternal.lastWriteActivityAt = 100_000;
+    trackerInternal.lastWriteHeartbeatAt = 100_000;
+
+    await trackerInternal.trackContinuousWriteActivity();
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
+    nowSpy.mockRestore();
+  });
+
+  it("returns early from continuous write tracking when disposed", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+    const trackerInternal = tracker as unknown as {
+      trackContinuousWriteActivity: () => Promise<void>;
+    };
+
+    tracker.dispose();
+    await trackerInternal.trackContinuousWriteActivity();
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("returns early from write heartbeats when disposed", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+    const trackerInternal = tracker as unknown as {
+      sendWriteHeartbeat: (now?: number) => Promise<void>;
+    };
+
+    tracker.dispose();
+    await trackerInternal.sendWriteHeartbeat(123);
+
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
   it("toggles the panel and forces a validation warning when settings are missing", () => {
     const { tracker, ui } = createTracker({ apiKey: "" });
 
@@ -378,6 +637,36 @@ describe("ActivityTracker", () => {
     expect(queue.enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it("tracks write activity from fallback paste events", async () => {
+    vi.stubGlobal("logseq", {
+      ...(globalThis.logseq as object),
+      DB: {},
+      App: {
+        onRouteChanged: vi.fn((callback: () => void) => {
+          routeChangeHandler = callback;
+          return routeUnsubscribe;
+        }),
+      },
+    });
+
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+
+    const pasteHandler = parentDocumentEvents.listeners.get("paste")?.[0];
+    pasteHandler?.({
+      target: {
+        nodeType: 1,
+        closest: (selector: string) => (selector.includes(".editor-inner") ? {} : null),
+        matches: () => false,
+      },
+    } as unknown as Event);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+  });
+
   it("flushes when the document becomes hidden", async () => {
     const { tracker, client } = createTracker({ apiKey: "configured-key", queueSize: 1 });
 
@@ -404,6 +693,32 @@ describe("ActivityTracker", () => {
     expect(queue.enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it("tracks navigation when the host hash changes", async () => {
+    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+    queue.enqueue.mockClear();
+
+    const hashHandler = parentWindowEvents.listeners.get("hashchange")?.[0];
+    hashHandler?.(new Event("hashchange"));
+    await Promise.resolve();
+
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("flushes when the host beforeunload handler fires", async () => {
+    const { tracker, client } = createTracker({ apiKey: "configured-key", queueSize: 1 });
+
+    tracker.initialize();
+    client.sendHeartbeats.mockClear();
+
+    const beforeUnloadHandler = parentWindowEvents.listeners.get("beforeunload")?.[0];
+    beforeUnloadHandler?.(new Event("beforeunload"));
+    await Promise.resolve();
+
+    expect(client.sendHeartbeats).toHaveBeenCalledTimes(1);
+  });
+
   it("cleans up timers and listeners when disposed", () => {
     const { tracker } = createTracker({ apiKey: "configured-key" });
 
@@ -424,6 +739,35 @@ describe("ActivityTracker", () => {
     expect(documentEvents.removeEventListener).toHaveBeenCalledWith(
       "visibilitychange",
       expect.any(Function),
+    );
+  });
+
+  it("removes fallback editor listeners on dispose", () => {
+    vi.stubGlobal("logseq", {
+      ...(globalThis.logseq as object),
+      DB: {},
+      App: {
+        onRouteChanged: vi.fn((callback: () => void) => {
+          routeChangeHandler = callback;
+          return routeUnsubscribe;
+        }),
+      },
+    });
+
+    const { tracker } = createTracker({ apiKey: "configured-key" });
+
+    tracker.initialize();
+    tracker.dispose();
+
+    expect(parentDocumentEvents.removeEventListener).toHaveBeenCalledWith(
+      "input",
+      expect.any(Function),
+      true,
+    );
+    expect(parentDocumentEvents.removeEventListener).toHaveBeenCalledWith(
+      "paste",
+      expect.any(Function),
+      true,
     );
   });
 

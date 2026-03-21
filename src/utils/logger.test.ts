@@ -47,6 +47,17 @@ describe("Logger", () => {
     expect(logSpy).toHaveBeenCalledWith(LOG_PREFIX, "Visible message", { value: 1 });
   });
 
+  it("logs debug messages without payloads when debug mode is enabled", () => {
+    const logger = new Logger(() => ({
+      ...BASE_SETTINGS,
+      debug: true,
+    }));
+
+    logger.debug("Visible message");
+
+    expect(logSpy).toHaveBeenCalledWith(LOG_PREFIX, "Visible message");
+  });
+
   it("logs warnings with and without payloads", () => {
     const logger = new Logger(() => BASE_SETTINGS);
 

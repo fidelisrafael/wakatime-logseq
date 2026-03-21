@@ -68,7 +68,16 @@ export function generateCoverageBadge(summaryPath = defaultSummaryPath, badgePat
   return { percentage, badgePath };
 }
 
+export function runCoverageBadgeCli(
+  summaryPath = defaultSummaryPath,
+  badgePath = defaultBadgePath,
+  log = console.log,
+) {
+  const result = generateCoverageBadge(summaryPath, badgePath);
+  log(`Generated coverage badge at ${result.badgePath} (${result.percentage.toFixed(1)}%)`);
+  return result;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { percentage, badgePath } = generateCoverageBadge();
-  console.log(`Generated coverage badge at ${badgePath} (${percentage.toFixed(1)}%)`);
+  runCoverageBadgeCli();
 }
