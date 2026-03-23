@@ -3137,14 +3137,14 @@
       });
     }
     installTimers() {
-      const shouldInstallTimers = this.deps.getSettings().installTimers;
+      const installTimers = this.deps.getSettings().installTimers;
       if (this.flushTimer !== null) {
         window.clearInterval(this.flushTimer);
       }
       this.flushTimer = window.setInterval(() => {
         void this.flushQueue();
       }, Math.max(10, this.deps.getSettings().heartbeatIntervalSeconds) * 1e3);
-      if (!shouldInstallTimers) {
+      if (!installTimers) {
         return;
       }
       if (this.pollTimer !== null) {
