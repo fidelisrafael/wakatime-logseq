@@ -332,7 +332,7 @@ export class ActivityTracker {
   }
 
   private installTimers(): void {
-    const shouldInstallTimers = this.deps.getSettings().installTimers;
+    const installTimers = this.deps.getSettings().installTimers;
 
     if (this.flushTimer !== null) {
       window.clearInterval(this.flushTimer);
@@ -343,7 +343,7 @@ export class ActivityTracker {
     }, Math.max(10, this.deps.getSettings().heartbeatIntervalSeconds) * 1000);
 
 
-    if (!shouldInstallTimers) {
+    if (!installTimers) {
       return;
     }
 

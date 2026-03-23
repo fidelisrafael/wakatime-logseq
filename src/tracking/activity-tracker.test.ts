@@ -481,6 +481,13 @@ describe("ActivityTracker", () => {
         expect(queue.enqueue).toHaveBeenCalledTimes(1);
         nowSpy.mockRestore();
       });
+
+      it("clear timers", async () => {
+        const { tracker } = createTracker({ apiKey: "configured-key", installTimers: true });
+
+        tracker.initialize();
+        tracker.initialize();
+      });
     });
 
     describe("when disabled", () => {
