@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   projectName: "",
   heartbeatIntervalSeconds: 30,
   writeThrottleSeconds: 60,
+  installTimers: false,
   debug: false,
 };
 
@@ -66,10 +67,17 @@ export const SETTINGS_SCHEMA: SettingsSchema = [
     description: "Minimum number of seconds between write heartbeats on the same page.",
   },
   {
+    key: "installTimers",
+    type: "boolean",
+    default: DEFAULT_SETTINGS.installTimers,
+    title: "Install Timers",
+    description: "Whether or not to install periodic timers for tracking even when the user is not actively editing or browsing.",
+  },
+  {
     key: "debug",
     type: "boolean",
     default: DEFAULT_SETTINGS.debug,
     title: "Debug Logging",
     description: "Write diagnostic logs to the plugin console.",
-  },
+  }
 ];

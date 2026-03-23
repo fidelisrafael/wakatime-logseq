@@ -115,6 +115,7 @@ export class PluginUI {
       hasContainer: Boolean(this.appContainer),
     });
     this.appContainer.classList.toggle("visible", this.state.visible);
+
     this.appContainer.innerHTML = `
       <div class="header">
         <div>

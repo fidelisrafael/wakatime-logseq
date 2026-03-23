@@ -14,6 +14,7 @@ type TrackerOptions = {
   shouldTrack?: boolean;
   clientError?: Error | null;
   routeHookAvailable?: boolean;
+  installTimers?: boolean;
   dbHookAvailable?: boolean;
 };
 
@@ -148,6 +149,7 @@ describe("ActivityTracker", () => {
       getSettings: () => ({
         ...DEFAULT_SETTINGS,
         apiKey: options.apiKey ?? "",
+        installTimers: options.installTimers ?? false
       }),
       queue: queue as never,
       resolver: resolver as never,
@@ -445,38 +447,78 @@ describe("ActivityTracker", () => {
     expect(client.sendHeartbeats).toHaveBeenCalledTimes(1);
   });
 
-  it("polls navigation on the periodic safety timer", async () => {
-    const { tracker, queue } = createTracker({ apiKey: "configured-key" });
+  describe("timers", () => {
+    describe("when enabled", () => {
+      it("polls navigation on the periodic safety timer", async () => {
+        const { tracker, queue } = createTracker({ apiKey: "configured-key", installTimers: true });
 
-    tracker.initialize();
-    queue.enqueue.mockClear();
+        tracker.initialize();
+        queue.enqueue.mockClear();
 
-    const pollTimer = setIntervalSpy.mock.calls[1]?.[0] as (() => void) | undefined;
-    pollTimer?.();
-    await Promise.resolve();
+        const pollTimer = setIntervalSpy.mock.calls[1]?.[0] as (() => void) | undefined;
+        pollTimer?.();
+        await Promise.resolve();
 
-    expect(queue.enqueue).toHaveBeenCalledTimes(1);
-  });
+        expect(queue.enqueue).toHaveBeenCalledTimes(1);
+      });
 
-  it("emits periodic write heartbeats while editing continues", async () => {
-    const { tracker, queue } = createTracker({ apiKey: "configured-key", shouldTrack: true });
-    const nowSpy = vi.spyOn(Date, "now");
-    nowSpy.mockReturnValue(100_000);
+      it("emits periodic write heartbeats while editing continues", async () => {
+        const { tracker, queue } = createTracker({ apiKey: "configured-key", shouldTrack: true, installTimers: true });
+        const nowSpy = vi.spyOn(Date, "now");
+        nowSpy.mockReturnValue(100_000);
 
-    tracker.initialize();
-    dbChangeHandler?.({ blocks: [], txData: [] });
-    await Promise.resolve();
+        tracker.initialize();
+        dbChangeHandler?.({ blocks: [], txData: [] });
+        await Promise.resolve();
 
-    queue.enqueue.mockClear();
-    nowSpy.mockReturnValue(160_000);
-    const writeTimer = setIntervalSpy.mock.calls[2]?.[0] as (() => void) | undefined;
+        queue.enqueue.mockClear();
+        nowSpy.mockReturnValue(160_000);
+        const writeTimer = setIntervalSpy.mock.calls[2]?.[0] as (() => void) | undefined;
 
-    writeTimer?.();
-    await Promise.resolve();
+        writeTimer?.();
+        await Promise.resolve();
 
-    expect(queue.enqueue).toHaveBeenCalledTimes(1);
-    nowSpy.mockRestore();
-  });
+        expect(queue.enqueue).toHaveBeenCalledTimes(1);
+        nowSpy.mockRestore();
+      });
+    });
+
+    describe("when disabled", () => {
+      it("do not polls navigation on the periodic safety timer", async () => {
+        const { tracker, queue } = createTracker({ apiKey: "configured-key", installTimers: false });
+
+        tracker.initialize();
+        queue.enqueue.mockClear();
+
+        const pollTimer = setIntervalSpy.mock.calls[1]?.[0] as (() => void) | undefined;
+        pollTimer?.();
+        await Promise.resolve();
+
+        expect(queue.enqueue).not.toHaveBeenCalled();
+      });
+
+      it("do not emits periodic write heartbeats while editing continues", async () => {
+        const { tracker, queue } = createTracker({ apiKey: "configured-key", shouldTrack: true, installTimers: false });
+        const nowSpy = vi.spyOn(Date, "now");
+        nowSpy.mockReturnValue(100_000);
+
+        tracker.initialize();
+        dbChangeHandler?.({ blocks: [], txData: [] });
+        await Promise.resolve();
+
+        queue.enqueue.mockClear();
+        nowSpy.mockReturnValue(160_000);
+        const writeTimer = setIntervalSpy.mock.calls[2]?.[0] as (() => void) | undefined;
+
+        writeTimer?.();
+        await Promise.resolve();
+
+        expect(queue.enqueue).not.toHaveBeenCalled();
+        nowSpy.mockRestore();
+      });
+    });
+
+  })
 
   it("returns early from continuous write tracking when recently inactive", async () => {
     const { tracker, queue } = createTracker({ apiKey: "configured-key" });
@@ -902,7 +944,7 @@ describe("ActivityTracker", () => {
   });
 
   it("cleans up timers and listeners when disposed", () => {
-    const { tracker } = createTracker({ apiKey: "configured-key" });
+    const { tracker } = createTracker({ apiKey: "configured-key", installTimers: true });
 
     tracker.initialize();
     tracker.dispose();
@@ -979,7 +1021,7 @@ describe("ActivityTracker", () => {
   });
 
   it("flushes queued heartbeats during shutdown before disposing", async () => {
-    const { tracker, client, queue } = createTracker({ apiKey: "configured-key", queueSize: 1 });
+    const { tracker, client, queue } = createTracker({ apiKey: "configured-key", queueSize: 1, installTimers: true });
 
     tracker.initialize();
     await tracker.shutdown();

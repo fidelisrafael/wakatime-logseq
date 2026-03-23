@@ -74,6 +74,7 @@ async function main(): Promise<void> {
     writeChangeDetector,
     settingsValidator,
   });
+
   ui.setHandlers({
     onFlush: () => {
       tracker.flushNow();
@@ -86,8 +87,11 @@ async function main(): Promise<void> {
   registerSettings(() => {
     tracker.handleSettingsChanged();
   });
+
   registerUi(tracker, ui, logger);
+
   tracker.initialize();
+
   logseq.beforeunload(async () => {
     await tracker.shutdown();
   });

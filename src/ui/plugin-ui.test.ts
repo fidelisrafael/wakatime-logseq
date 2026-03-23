@@ -46,6 +46,7 @@ const SETTINGS: PluginSettings = {
   projectName: "",
   heartbeatIntervalSeconds: 30,
   writeThrottleSeconds: 60,
+  installTimers: false,
   debug: false,
 };
 

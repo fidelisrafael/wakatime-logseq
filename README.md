@@ -85,6 +85,7 @@ The plugin uses the native Logseq settings UI.
 | `Project Name` | Overrides the Logseq graph name sent to WakaTime | Empty |
 | `Flush Interval` | How often queued heartbeats are sent | `30` seconds |
 | `Write Heartbeat Interval` | Minimum interval between write heartbeats on the same page | `60` seconds |
+| `Install Timers` | Enable this to send periodic heartbeats to Wakatime when the editor is in an idle state (user is not editing or browsing) | `false` |
 | `Debug Logging` | Enables diagnostic logging in the plugin console | `false` |
 
 ## How it works

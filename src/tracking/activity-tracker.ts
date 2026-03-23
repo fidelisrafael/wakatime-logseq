@@ -332,8 +332,19 @@ export class ActivityTracker {
   }
 
   private installTimers(): void {
+    const shouldInstallTimers = this.deps.getSettings().installTimers;
+
     if (this.flushTimer !== null) {
       window.clearInterval(this.flushTimer);
+    }
+
+    this.flushTimer = window.setInterval(() => {
+      void this.flushQueue();
+    }, Math.max(10, this.deps.getSettings().heartbeatIntervalSeconds) * 1000);
+
+
+    if (!shouldInstallTimers) {
+      return;
     }
 
     if (this.pollTimer !== null) {
@@ -343,10 +354,6 @@ export class ActivityTracker {
     if (this.writeTimer !== null) {
       window.clearInterval(this.writeTimer);
     }
-
-    this.flushTimer = window.setInterval(() => {
-      void this.flushQueue();
-    }, Math.max(10, this.deps.getSettings().heartbeatIntervalSeconds) * 1000);
 
     this.pollTimer = window.setInterval(() => {
       // Polling is a safety net for route changes that are not surfaced by the
