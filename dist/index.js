@@ -2667,6 +2667,7 @@
     projectName: "",
     heartbeatIntervalSeconds: 30,
     writeThrottleSeconds: 60,
+    installTimers: false,
     debug: false
   };
   var SETTINGS_SCHEMA = [
@@ -2704,6 +2705,13 @@
       default: DEFAULT_SETTINGS.writeThrottleSeconds,
       title: "Write Heartbeat Interval",
       description: "Minimum number of seconds between write heartbeats on the same page."
+    },
+    {
+      key: "installTimers",
+      type: "boolean",
+      default: DEFAULT_SETTINGS.installTimers,
+      title: "Install Timers",
+      description: "Whether or not to install periodic timers for tracking even when the user is not actively editing or browsing."
     },
     {
       key: "debug",
@@ -3129,8 +3137,15 @@
       });
     }
     installTimers() {
+      const installTimers = this.deps.getSettings().installTimers;
       if (this.flushTimer !== null) {
         window.clearInterval(this.flushTimer);
+      }
+      this.flushTimer = window.setInterval(() => {
+        void this.flushQueue();
+      }, Math.max(10, this.deps.getSettings().heartbeatIntervalSeconds) * 1e3);
+      if (!installTimers) {
+        return;
       }
       if (this.pollTimer !== null) {
         window.clearInterval(this.pollTimer);
@@ -3138,9 +3153,6 @@
       if (this.writeTimer !== null) {
         window.clearInterval(this.writeTimer);
       }
-      this.flushTimer = window.setInterval(() => {
-        void this.flushQueue();
-      }, Math.max(10, this.deps.getSettings().heartbeatIntervalSeconds) * 1e3);
       this.pollTimer = window.setInterval(() => {
         void this.trackNavigation(false);
       }, 5e3);

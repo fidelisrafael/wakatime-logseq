@@ -10,6 +10,7 @@ const BASE_SETTINGS: PluginSettings = {
   projectName: "",
   heartbeatIntervalSeconds: 30,
   writeThrottleSeconds: 120,
+  installTimers: false,
   debug: false,
 };
 

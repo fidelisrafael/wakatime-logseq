@@ -43,6 +43,13 @@ describe("settings schema", () => {
         },
         {
           "default": false,
+          "description": "Whether or not to install periodic timers for tracking even when the user is not actively editing or browsing.",
+          "key": "installTimers",
+          "title": "Install Timers",
+          "type": "boolean",
+        },
+        {
+          "default": false,
           "description": "Write diagnostic logs to the plugin console.",
           "key": "debug",
           "title": "Debug Logging",
@@ -59,7 +66,8 @@ describe("settings schema", () => {
       "projectName",
       "heartbeatIntervalSeconds",
       "writeThrottleSeconds",
-      "debug",
+      "installTimers",
+      "debug"
     ]);
   });
 

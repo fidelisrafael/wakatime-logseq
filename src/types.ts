@@ -36,6 +36,7 @@ export type PluginSettings = {
   projectName: string;
   heartbeatIntervalSeconds: number;
   writeThrottleSeconds: number;
+  installTimers: boolean;
   debug: boolean;
 };
 
